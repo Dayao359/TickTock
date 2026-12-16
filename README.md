@@ -1,8 +1,14 @@
 # TickTock
 
-> **源码公开，个人和企业内部使用免费。** 允许自部署和内部修改。转卖软件或用本项目对外运营竞品须另获书面授权。详见[自用与内部使用许可](LICENSE)。
+**免费在线使用 · [https://ticktock.ucuuoyz.com](https://ticktock.ucuuoyz.com/)**
 
-在浏览器或手机上整理任务、安排重复日程、记录习惯，用专注计时和倒计日跟进计划。先在本机创建档案，再按需接入自己的同步服务。
+[打开网页版](https://ticktock.ucuuoyz.com/app) · [免登录体验](https://ticktock.ucuuoyz.com/local) · [下载安卓版（APK）](https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk) · [自部署指南](TickTock-Web/deployment/SELF_HOST.md)
+
+用 TickTock 管理任务、安排重复日程、记录习惯，还能用专注计时和倒计日跟进计划。
+
+使用官方服务无需自行部署。网页版和安卓版登录同一账号即可免费同步。选择免登录体验时，数据只保存在当前浏览器中。
+
+> **源码公开，个人和企业内部使用免费。** 允许自部署和内部修改。转卖软件或用本项目对外运营竞品须另获书面授权。详见[自用与内部使用许可](LICENSE)。
 
 ## 一键自部署
 

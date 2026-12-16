@@ -1,0 +1,65 @@
+{
+  "realmAttributes": {
+    "native-auth.code-redirect-uri-mode": "client-fixed",
+    "ticktock.native-registration": "true"
+  },
+  "clientId": "ticktock-mobile",
+  "clientAttributes": {
+    "native-auth.enabled": "true",
+    "native-auth.flow-alias": "ticktock-native",
+    "native-auth.code-redirect-uri": "ticktock://auth/callback"
+  },
+  "authenticationFlows": [
+    {
+      "alias": "ticktock-native",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "authenticator": "native-username",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": false,
+          "authenticator": "native-password",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "ticktock-native-otp",
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "ticktock-native-otp",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "authenticator": "conditional-user-configured",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": false,
+          "authenticator": "native-totp",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ]
+}

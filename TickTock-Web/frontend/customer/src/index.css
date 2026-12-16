@@ -1,0 +1,162 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-primary: #5b5fef;
+  --color-accent: #ff6b6b;
+  --color-app-bg: #f7f7ff;
+  --color-surface: #ffffff;
+  --color-surface-alt: #fafaff;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --font-sans: 'PingFang SC', 'Microsoft YaHei', 'Inter', 'SF Pro', sans-serif;
+}
+
+body {
+  background-color: var(--color-app-bg);
+  color: #333333;
+  line-height: 1.6;
+}
+
+/* ── 暗黑模式覆盖 ── */
+.dark {
+  --color-app-bg: #0f0f13;
+  --color-surface: #1a1a24;
+  --color-surface-alt: #16161f;
+}
+
+.dark body {
+  color: #e2e2ee;
+}
+
+/* 暗黑模式下通用文字/边框/背景的 Tailwind 实用覆盖 */
+.dark .bg-white {
+  background-color: #1a1a24 !important;
+}
+
+.dark .bg-gray-50 {
+  background-color: #1e1e2a !important;
+}
+
+.dark .bg-gray-100 {
+  background-color: #242433 !important;
+}
+
+.dark .border-gray-100 {
+  border-color: #2a2a3d !important;
+}
+
+.dark .border-gray-200 {
+  border-color: #2e2e45 !important;
+}
+
+.dark .text-gray-800 {
+  color: #e2e2ee !important;
+}
+
+.dark .text-gray-700 {
+  color: #cccce0 !important;
+}
+
+.dark .text-gray-600 {
+  color: #aaaacc !important;
+}
+
+.dark .text-gray-500 {
+  color: #8888aa !important;
+}
+
+.dark .text-gray-400 {
+  color: #666688 !important;
+}
+
+.dark .text-gray-900 {
+  color: #f0f0ff !important;
+}
+
+.dark .shadow-sm {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5) !important;
+}
+
+.dark .shadow-lg {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6) !important;
+}
+
+.dark .shadow-xl {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7) !important;
+}
+
+.dark .shadow-2xl {
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8) !important;
+}
+
+/* 暗黑模式 — 补充覆盖 */
+.dark .bg-white\/40 {
+  background-color: rgba(30, 30, 30, 0.4) !important;
+}
+
+.dark .bg-gray-50\/40 {
+  background-color: rgba(30, 30, 30, 0.4) !important;
+}
+
+.dark .border-white {
+  border-color: #333 !important;
+}
+
+.dark .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.1) !important;
+}
+
+.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.1) !important;
+}
+
+.dark .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.1) !important;
+}
+
+.dark .bg-gray-100\/40 {
+  background-color: rgba(36, 36, 51, 0.4) !important;
+}
+
+.dark .border-gray-50 {
+  border-color: #222238 !important;
+}
+
+.dark .hover\:bg-gray-50:hover {
+  background-color: #242433 !important;
+}
+
+.dark .hover\:bg-white:hover {
+  background-color: #242433 !important;
+}
+
+.dark .border-red-200 {
+  border-color: rgba(239, 68, 68, 0.3) !important;
+}
+
+.dark .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.3) !important;
+}
+
+.dark .border-blue-200 {
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #1e1e2a;
+  color: #e2e2ee;
+  border-color: #2e2e45;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #666688;
+}
+
+/* iOS safe area for bottom nav */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}

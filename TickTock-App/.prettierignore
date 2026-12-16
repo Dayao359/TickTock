@@ -1,0 +1,9 @@
+node_modules/
+dist/
+/android/
+/ios/
+/platforms/android/legacy/
+.expo/
+coverage/
+*.lock
+package-lock.json

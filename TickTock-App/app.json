@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "TickTock",
+    "slug": "ticktock_mobile",
+    "version": "1.0.4",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "ticktock",
+    "plugins": [
+      "expo-router",
+      "./platforms/ios/with-ios-update-check",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": false,
+          "cameraPermission": "Take a photo for your profile or a task. 拍摄头像或任务图片时使用相机。",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "router": {}
+    }
+  }
+}

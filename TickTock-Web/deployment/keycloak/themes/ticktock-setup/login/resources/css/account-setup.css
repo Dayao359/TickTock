@@ -1,0 +1,91 @@
+/* Only the two email action states use the text-only layout. */
+html.login-pf:has(.tt-account),
+.login-pf body:has(.tt-account) {
+  background: #fff;
+  color: #111419;
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.login-pf-page:has(.tt-account) {
+  --setup-blue: #2558df;
+  --setup-gutter: clamp(24px, 6vw, 44px);
+  display: block;
+  align-content: start;
+  padding: 0;
+}
+.login-pf-page .card-pf:has(.tt-account) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: clamp(100px, 19vh, 176px) var(--setup-gutter) 40px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.card-pf:has(.tt-account) .login-pf-header { margin: 0 0 16px; text-align: start; }
+.card-pf:has(.tt-account) #kc-page-title {
+  margin: 0;
+  color: #111419;
+  font-size: clamp(30px, 8.5vw, 38px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  text-align: start;
+}
+.card-pf:has(.tt-account) #kc-page-title::before { content: none; }
+.tt-brand {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: var(--setup-gutter);
+  color: #101217;
+  font: italic 750 22px/44px system-ui, sans-serif;
+  letter-spacing: -.03em;
+}
+.card-pf:has(.tt-account) #kc-locale {
+  position: absolute;
+  inset: 16px var(--setup-gutter) auto auto;
+  z-index: 2;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+.card-pf:has(.tt-account) #kc-current-locale-link {
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: #394252;
+  font: inherit;
+  font-size: 14px;
+}
+.card-pf:has(.tt-account) #kc-current-locale-link::after { content: none; }
+.card-pf:has(.tt-account) #kc-locale ul { top: 100%; }
+.card-pf:has(.tt-account) #kc-current-locale-link[aria-expanded="false"] + ul { display: none; }
+.tt-account p {
+  margin: 0;
+  color: #555f6d;
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.login-pf-page .tt-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 50px;
+  margin-top: 32px;
+  padding: 11px 16px;
+  border: 1px solid var(--setup-blue);
+  border-radius: 9px;
+  background: var(--setup-blue);
+  color: white;
+  text-align: center;
+  text-decoration: none;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.login-pf-page .tt-return { background: white; color: var(--setup-blue); }
+.login-pf-page .tt-action:hover { background: #1949c5; color: white; text-decoration: none; }
+.login-pf-page .tt-return:hover { background: #f1f5ff; color: #1949c5; }
+.login-pf-page .tt-action:focus-visible { outline: 2px solid var(--setup-blue); outline-offset: 3px; }

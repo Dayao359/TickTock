@@ -1,0 +1,21 @@
+{
+  "name": "@ticktock/shared-types",
+  "version": "1.0.0",
+  "private": true,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    },
+    "./common": {
+      "types": "./common.d.ts"
+    },
+    "./customer": {
+      "types": "./customer.d.ts"
+    },
+    "./admin": {
+      "types": "./admin.d.ts"
+    }
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+    android:minHeight="48dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="7dp"
+    android:paddingBottom="7dp" android:background="?android:attr/selectableItemBackground" android:focusable="true">
+    <ImageView android:id="@+id/tt_option_icon" android:layout_width="20dp" android:layout_height="20dp"
+        android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/tt_option_title" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginEnd="8dp"
+        android:textSize="16sp" android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no"/>
+    <ImageView android:id="@+id/tt_option_check" android:layout_width="20dp" android:layout_height="20dp"
+        android:src="@drawable/tt_widget_picker_check" android:tint="@color/tt_widget_menu_selected"
+        android:importantForAccessibility="no"/>
+</LinearLayout>

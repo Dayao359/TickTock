@@ -1,0 +1,8 @@
+{
+  "bundleIdentifier": "org.ticktock.app",
+  "buildNumber": "3",
+  "supportsTablet": true,
+  "infoPlist": {
+    "NSCameraUsageDescription": "Take a photo for your profile or a task when you choose Camera."
+  }
+}

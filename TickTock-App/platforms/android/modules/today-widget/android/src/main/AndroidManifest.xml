@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity android:name=".WidgetViewPicker" android:exported="false" android:excludeFromRecents="true"
+        android:taskAffinity="" android:theme="@style/TTWidgetPickerTheme" />
+    <receiver android:name=".TodayWidgetProvider" android:label="@string/tt_widget_name" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+        <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+        <action android:name="android.intent.action.DATE_CHANGED"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/tt_widget_info"/>
+    </receiver>
+    <service android:name=".CompleteTaskService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
+  </application>
+</manifest>

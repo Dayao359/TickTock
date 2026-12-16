@@ -1,0 +1,1 @@
+Android rendering and glass morph animation from [expo-glass-custom-menu](https://github.com/rit3zh/expo-glass-custom-menu/tree/0021efd8ab0d068f155bbdac62c5f673ccc39a24), licensed under MIT. TickTock adapts placement, hit testing and accessibility bounds for a horizontal list-action bubble.

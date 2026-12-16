@@ -1,0 +1,15 @@
+services:
+  ticktock:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    image: ticktock:latest
+    container_name: ticktock
+    restart: unless-stopped
+    env_file: ../env/.env.backend
+    networks:
+      - nginx_net
+
+networks:
+  nginx_net:
+    external: true

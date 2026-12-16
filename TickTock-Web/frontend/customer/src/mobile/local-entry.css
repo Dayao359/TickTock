@@ -1,0 +1,152 @@
+.mobile-entry.profile-entry {
+  --profile-fg: #1f2937;
+  --profile-subtle: #64748b;
+  --profile-line: #cbd5e1;
+  --profile-add: #f8fafc;
+  --profile-accent: #3b82f6;
+  --tile-size: min(88px, calc((100vw - 60px) / 2));
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0,1fr);
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: white;
+  color: var(--profile-fg);
+  font-size: 14px;
+  line-height: 21px;
+}
+.dark .mobile-entry.profile-entry {
+  --profile-fg: #f3f4f6;
+  --profile-subtle: #b6c1cf;
+  --profile-line: #475569;
+  --profile-add: #1f2937;
+  --profile-accent: #78acff;
+  background: #111827;
+}
+.profile-entry .profile-back {
+  position: static;
+  justify-self: start;
+  margin-left: 8px;
+  padding: 12px;
+  color: var(--profile-fg);
+}
+.profile-entry > section {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: calc(100% - 48px);
+  max-width: 420px;
+  padding: 28px 0;
+  text-align: start;
+}
+.profile-entry > section h1 {
+  margin-bottom: 24px;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 35px;
+  letter-spacing: normal;
+}
+.profile-choices {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.profile-choices .profile-strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.profile-choices .profile-strip::-webkit-scrollbar { display: none; }
+.profile-choices .profile-tile, .profile-choices .profile-add { flex: none; width: var(--tile-size); }
+.profile-choices button {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--profile-subtle);
+}
+.profile-choices .profile-strip button > .profile-avatar {
+  display: grid;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  font-size: 30px;
+  line-height: 1;
+  outline: none;
+}
+.profile-choices .profile-avatar > :first-child { border-radius: 16px; }
+.profile-choices .profile-avatar i { right: 9px; bottom: 9px; }
+.profile-choices .profile-strip button[aria-pressed=true] > .profile-avatar { border-color: var(--profile-accent); }
+.profile-choices .profile-strip button[aria-pressed=true] > span:last-child { color: var(--profile-accent); }
+.profile-choices .profile-tile button > span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: var(--tile-size);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.profile-choices .add-profile {
+  display: grid;
+  place-items: center;
+  margin: 4px;
+  width: calc(var(--tile-size) - 8px);
+  height: calc(var(--tile-size) - 8px);
+  border: 1.5px dashed var(--profile-line);
+  border-radius: 16px;
+  color: var(--profile-subtle);
+  background: var(--profile-add);
+}
+.profile-entry > section > .mobile-primary {
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  border-radius: 10.5px;
+  margin-bottom: 14px;
+  color: white;
+  background: #3b82f6;
+  font-weight: 700;
+  font-size: 15.75px;
+  line-height: 24.5px;
+}
+.profile-entry > section > .mobile-primary:disabled { background: #93c5fd; }
+.profile-entry > section > label {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--profile-subtle);
+}
+.profile-entry > section input[type=checkbox] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid var(--profile-line);
+  background: transparent;
+}
+.profile-entry > section input[type=checkbox]:checked { background: var(--profile-accent); border-color: var(--profile-accent); }
+.profile-entry > section input[type=checkbox]:checked::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  border-right: 1.5px solid white;
+  border-bottom: 1.5px solid white;
+  transform: translateY(-1px) rotate(45deg);
+}
+.profile-error { color: #b91c1c; margin-top: 12px; }
+.dark .profile-error { color: #fda4af; }
+.profile-error button { color: var(--profile-accent); padding-block: 12px; }
+.profile-spinner { align-self: center; animation: profile-spin 800ms linear infinite; }
+@keyframes profile-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .profile-spinner { animation: none; } }

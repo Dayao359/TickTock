@@ -1,0 +1,77 @@
+/* Same copy area, dividers and action layout as Android's AppDialog. */
+:is(dialog, section).app-prompt {
+  --prompt-line: #eef0f3;
+  --prompt-muted: #626b79;
+  --prompt-action: #295dc2;
+  --prompt-danger: #c82e3d;
+  position: fixed;
+  inset: 0;
+  width: min(80%, 400px);
+  max-height: calc(100dvh - 32px);
+  height: fit-content;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: #fff;
+  color: #1f2937;
+  box-shadow: 0 10px 24px #0003;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dark .app-prompt:is(dialog, section) {
+  --prompt-line: #374151;
+  --prompt-muted: #b4bfcd;
+  --prompt-action: #85aeff;
+  --prompt-danger: #ff8585;
+  background: #1f2937;
+  color: #f3f4f6;
+}
+dialog.app-prompt::backdrop { background: rgb(0 0 0 / 40%); }
+.app-prompt :is(h2,h3) {
+  padding: 24px 24px 20px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 25px;
+  color: inherit;
+  text-align: start;
+  margin: 0;
+}
+.app-prompt :is(h2,h3):has(+ p) { padding-bottom: 8px; }
+.app-prompt p {
+  margin: 0;
+  padding: 0 24px 20px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--prompt-muted);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.app-prompt p[role=alert] { color: var(--prompt-danger); }
+.app-prompt:is(dialog, section) footer {
+  display: flex;
+  border-top: .5px solid var(--prompt-line);
+  margin: 0;
+  gap: 0;
+}
+.app-prompt footer button {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  min-height: 52px;
+  padding: 12px 10px;
+  color: var(--prompt-action);
+  text-align: center;
+  border-radius: 0;
+  background: transparent;
+}
+.app-prompt footer button + button { border-left: .5px solid var(--prompt-line); }
+.app-prompt footer:has(button:nth-child(3)) { flex-direction: column; align-items: stretch; }
+.app-prompt footer:has(button:nth-child(3)) button + button { border-left: 0; border-top: .5px solid var(--prompt-line); }
+.app-prompt footer button[data-cancel] { font-weight: 400; color: var(--prompt-muted); }
+.app-prompt footer button:is(.task-danger,[data-danger=true]) { color: var(--prompt-danger); }
+.app-prompt footer button:active { background: var(--prompt-line); }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-prompt[open], dialog.app-prompt[open]::backdrop { animation: prompt-fade 180ms ease-out; }
+}
+@keyframes prompt-fade { from { opacity: 0; } }

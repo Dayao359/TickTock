@@ -1,0 +1,320 @@
+diff --git a/node_modules/react-native-screen-transitions/src/shared/stores/bounds/internals/coordinator.ts b/node_modules/react-native-screen-transitions/src/shared/stores/bounds/internals/coordinator.ts
+--- a/node_modules/react-native-screen-transitions/src/shared/stores/bounds/internals/coordinator.ts
++++ b/node_modules/react-native-screen-transitions/src/shared/stores/bounds/internals/coordinator.ts
+@@ -233,6 +233,159 @@
+ 	}
+ }
+ 
++export function requestBoundaryMeasurements({
++	pairKey,
++	tag,
++	destination,
++	refresh,
++}: RequestBoundaryMeasurementsParams) {
++	"worklet";
++	const requestedLinkKey = getLinkKeyFromTag(tag);
++	const group = getGroupKeyFromTag(tag);
++	const previousActiveId = group
++		? pairs.get()[pairKey]?.groups[group]?.activeId
++		: undefined;
++
++	if (previousActiveId && previousActiveId !== requestedLinkKey) {
++		releaseDestinationBlock(pairKey, previousActiveId);
++	}
++
++	pairs.modify(<T extends LinkPairsState>(state: T): T => {
++		"worklet";
++		const groups = ensurePairGroups(state, pairKey);
++		if (group && groups[group]?.activeId !== requestedLinkKey) {
++			groups[group] = {
++				activeId: requestedLinkKey,
++				initialId: groups[group]?.initialId ?? requestedLinkKey,
++			};
++			if (previousActiveId) {
++				delete state[pairKey]?.sourceRequests?.[previousActiveId];
++				delete state[pairKey]?.destinationRequests?.[previousActiveId];
++			}
++		}
++
++		const linkKey = getRequestedLinkKey(state, pairKey, tag);
++		const pair = state[pairKey];
++		const link = ensurePairLinks(state, pairKey)[linkKey];
++		const refreshing = !!pair?.refreshingLinks?.[linkKey];
++		const startsRefresh = refresh && !refreshing;
++
++		if (!pair.refreshingLinks) pair.refreshingLinks = {};
++		if (refresh) {
++			pair.refreshingLinks[linkKey] = true;
++		} else {
++			delete pair.refreshingLinks[linkKey];
++		}
++
++		if (!link?.source || startsRefresh) {
++			ensurePairSourceRequests(state, pairKey)[linkKey] = true;
++			delete pair.portalReadySources?.[linkKey];
++		}
++
++		if (destination) {
++			if (group) {
++				if (!pair.destinationGroupDemands) pair.destinationGroupDemands = {};
++				pair.destinationGroupDemands[group] = true;
++			} else {
++				if (!pair.destinationLinkDemands) pair.destinationLinkDemands = {};
++				pair.destinationLinkDemands[linkKey] = true;
++			}
++
++			if (!link?.destination || startsRefresh) {
++				ensurePairDestinationRequests(state, pairKey)[linkKey] = true;
++			}
++		}
++
++		return state;
++	});
++
++	if (destination) claimDestinationBlock(pairKey, tag);
++}
++
++export function getBoundaryMeasurementRequest(
++	tag: TagID,
++	screenKey: ScreenKey,
++	state: LinkPairsState = pairs.get(),
++): MeasurementRequest | null {
++	"worklet";
++	const linkKey = getLinkKeyFromTag(tag);
++	const group = getGroupKeyFromTag(tag);
++	let match: MeasurementRequest | null = null;
++
++	for (const pairKey in state) {
++		const pair = state[pairKey];
++		if (group && pair?.groups[group]?.activeId !== linkKey) continue;
++
++		const sourceRoot = getSourceScreenKeyFromPairKey(pairKey);
++		if (
++			pair?.sourceRequests?.[linkKey] &&
++			screenBelongsToScope(screenKey, sourceRoot)
++		) {
++			match = { type: "source", pairKey };
++		}
++
++		const destinationRoot = getDestinationScreenKeyFromPairKey(pairKey);
++		if (
++			pair?.destinationRequests?.[linkKey] &&
++			destinationRoot &&
++			screenBelongsToScope(screenKey, destinationRoot)
++		) {
++			match = { type: "destination", pairKey };
++		}
++	}
++
++	return match;
++}
++
++export function completeBoundaryMeasurement(
++	target: MeasurementRequest,
++	tag: TagID,
++) {
++	"worklet";
++	const linkKey = getLinkKeyFromTag(tag);
++	releaseDestinationBlockWhenReady(target.pairKey, linkKey);
++}
++
++export function markBoundaryPortalReady(pairKey: ScreenPairKey, tag: TagID) {
++	"worklet";
++	const linkKey = getLinkKeyFromTag(tag);
++	pairs.modify(<T extends LinkPairsState>(state: T): T => {
++		"worklet";
++		const pair = state[pairKey];
++		if (!pair) return state;
++		if (!pair.portalReadySources) pair.portalReadySources = {};
++		pair.portalReadySources[linkKey] = true;
++		return state;
++	});
++	releaseDestinationBlockWhenReady(pairKey, linkKey);
++}
++
++export function abandonBoundaryMeasurement(
++	params: MeasurementRequest & { tag: TagID },
++) {
++	"worklet";
++	const linkKey = getLinkKeyFromTag(params.tag);
++	const pair = pairs.get()[params.pairKey];
++	const hasPendingRequest =
++		params.type === "source"
++			? !!pair?.sourceRequests?.[linkKey]
++			: !!pair?.destinationRequests?.[linkKey];
++	const hasDestinationBlock = !!pair?.blockedDestinations?.[linkKey];
++	if (!hasPendingRequest && !hasDestinationBlock) return;
++
++	pairs.modify(<T extends LinkPairsState>(state: T): T => {
++		"worklet";
++		if (params.type === "source") {
++			delete state[params.pairKey]?.sourceRequests?.[linkKey];
++		} else {
++			delete state[params.pairKey]?.destinationRequests?.[linkKey];
++		}
++		return state;
++	});
++
++	releaseDestinationBlock(params.pairKey, linkKey);
++}
++
+ export function unregisterBoundary(boundTag: BoundTag, screenKey: ScreenKey) {
+ 	"worklet";
+ 	removeEntry(boundTag.tag, screenKey);
+@@ -260,156 +413,3 @@
+ 		});
+ 	}
+ }
+-
+-export function requestBoundaryMeasurements({
+-	pairKey,
+-	tag,
+-	destination,
+-	refresh,
+-}: RequestBoundaryMeasurementsParams) {
+-	"worklet";
+-	const requestedLinkKey = getLinkKeyFromTag(tag);
+-	const group = getGroupKeyFromTag(tag);
+-	const previousActiveId = group
+-		? pairs.get()[pairKey]?.groups[group]?.activeId
+-		: undefined;
+-
+-	if (previousActiveId && previousActiveId !== requestedLinkKey) {
+-		releaseDestinationBlock(pairKey, previousActiveId);
+-	}
+-
+-	pairs.modify(<T extends LinkPairsState>(state: T): T => {
+-		"worklet";
+-		const groups = ensurePairGroups(state, pairKey);
+-		if (group && groups[group]?.activeId !== requestedLinkKey) {
+-			groups[group] = {
+-				activeId: requestedLinkKey,
+-				initialId: groups[group]?.initialId ?? requestedLinkKey,
+-			};
+-			if (previousActiveId) {
+-				delete state[pairKey]?.sourceRequests?.[previousActiveId];
+-				delete state[pairKey]?.destinationRequests?.[previousActiveId];
+-			}
+-		}
+-
+-		const linkKey = getRequestedLinkKey(state, pairKey, tag);
+-		const pair = state[pairKey];
+-		const link = ensurePairLinks(state, pairKey)[linkKey];
+-		const refreshing = !!pair?.refreshingLinks?.[linkKey];
+-		const startsRefresh = refresh && !refreshing;
+-
+-		if (!pair.refreshingLinks) pair.refreshingLinks = {};
+-		if (refresh) {
+-			pair.refreshingLinks[linkKey] = true;
+-		} else {
+-			delete pair.refreshingLinks[linkKey];
+-		}
+-
+-		if (!link?.source || startsRefresh) {
+-			ensurePairSourceRequests(state, pairKey)[linkKey] = true;
+-			delete pair.portalReadySources?.[linkKey];
+-		}
+-
+-		if (destination) {
+-			if (group) {
+-				if (!pair.destinationGroupDemands) pair.destinationGroupDemands = {};
+-				pair.destinationGroupDemands[group] = true;
+-			} else {
+-				if (!pair.destinationLinkDemands) pair.destinationLinkDemands = {};
+-				pair.destinationLinkDemands[linkKey] = true;
+-			}
+-
+-			if (!link?.destination || startsRefresh) {
+-				ensurePairDestinationRequests(state, pairKey)[linkKey] = true;
+-			}
+-		}
+-
+-		return state;
+-	});
+-
+-	if (destination) claimDestinationBlock(pairKey, tag);
+-}
+-
+-export function getBoundaryMeasurementRequest(
+-	tag: TagID,
+-	screenKey: ScreenKey,
+-	state: LinkPairsState = pairs.get(),
+-): MeasurementRequest | null {
+-	"worklet";
+-	const linkKey = getLinkKeyFromTag(tag);
+-	const group = getGroupKeyFromTag(tag);
+-	let match: MeasurementRequest | null = null;
+-
+-	for (const pairKey in state) {
+-		const pair = state[pairKey];
+-		if (group && pair?.groups[group]?.activeId !== linkKey) continue;
+-
+-		const sourceRoot = getSourceScreenKeyFromPairKey(pairKey);
+-		if (
+-			pair?.sourceRequests?.[linkKey] &&
+-			screenBelongsToScope(screenKey, sourceRoot)
+-		) {
+-			match = { type: "source", pairKey };
+-		}
+-
+-		const destinationRoot = getDestinationScreenKeyFromPairKey(pairKey);
+-		if (
+-			pair?.destinationRequests?.[linkKey] &&
+-			destinationRoot &&
+-			screenBelongsToScope(screenKey, destinationRoot)
+-		) {
+-			match = { type: "destination", pairKey };
+-		}
+-	}
+-
+-	return match;
+-}
+-
+-export function completeBoundaryMeasurement(
+-	target: MeasurementRequest,
+-	tag: TagID,
+-) {
+-	"worklet";
+-	const linkKey = getLinkKeyFromTag(tag);
+-	releaseDestinationBlockWhenReady(target.pairKey, linkKey);
+-}
+-
+-export function markBoundaryPortalReady(pairKey: ScreenPairKey, tag: TagID) {
+-	"worklet";
+-	const linkKey = getLinkKeyFromTag(tag);
+-	pairs.modify(<T extends LinkPairsState>(state: T): T => {
+-		"worklet";
+-		const pair = state[pairKey];
+-		if (!pair) return state;
+-		if (!pair.portalReadySources) pair.portalReadySources = {};
+-		pair.portalReadySources[linkKey] = true;
+-		return state;
+-	});
+-	releaseDestinationBlockWhenReady(pairKey, linkKey);
+-}
+-
+-export function abandonBoundaryMeasurement(
+-	params: MeasurementRequest & { tag: TagID },
+-) {
+-	"worklet";
+-	const linkKey = getLinkKeyFromTag(params.tag);
+-	const pair = pairs.get()[params.pairKey];
+-	const hasPendingRequest =
+-		params.type === "source"
+-			? !!pair?.sourceRequests?.[linkKey]
+-			: !!pair?.destinationRequests?.[linkKey];
+-	const hasDestinationBlock = !!pair?.blockedDestinations?.[linkKey];
+-	if (!hasPendingRequest && !hasDestinationBlock) return;
+-
+-	pairs.modify(<T extends LinkPairsState>(state: T): T => {
+-		"worklet";
+-		if (params.type === "source") {
+-			delete state[params.pairKey]?.sourceRequests?.[linkKey];
+-		} else {
+-			delete state[params.pairKey]?.destinationRequests?.[linkKey];
+-		}
+-		return state;
+-	});
+-
+-	releaseDestinationBlock(params.pairKey, linkKey);
+-}

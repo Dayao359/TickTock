@@ -1,0 +1,115 @@
+import { useTranslation } from '@/shared/i18n';
+import { showDialog } from '@/shared/components/ui/AppDialog';
+import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
+import { pageThemes } from '@/shared/components/navigation/pageThemes';
+import { useState, useCallback, useMemo } from 'react';
+import { View, Text, ScrollView, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import { hourglassSections, SectionPager } from '@/shared/components/navigation/SectionPager';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { TimerAddButton, countdownCreateBoundary, type TimerOrigin } from '../components/TimerEditor';
+import CountdownCard from '@/features/countdown/components/CountdownCard';
+import { deleteCountdown, refreshCountdowns, useCountdownEvents } from '../countdownEvents';
+import { showToast } from '@/shared/components/ui/Toast';
+import type { CountdownEvent } from '@/shared/types';
+import { useUIStore } from '@/state/ui/useUIStore';
+import HabitCards from '../components/HabitCards';
+import { useAuthStore } from '@/state/auth/useAuthStore';
+import { CountdownEditor, type CountdownInitial } from './NewCountdown';
+
+export default function CountdownScreen() {
+  const tr = useTranslation();
+  const router = useRouter();
+  const { editor, editId, title, date, color } = useLocalSearchParams<CountdownInitial & { editor?: string }>();
+  const isDark = useUIStore((s) => s.isDark);
+  const account = useAuthStore((s) => s.user?.email);
+  const section = useViewState(s => s.section);
+  const { width } = useWindowDimensions();
+  const memory = useScrollMemory('countdowns');
+  const stored = useCountdownEvents(s => s.events);
+  const events = useMemo(() => [...(stored ?? [])].sort((a, b) => Date.parse(a.targetDate) - Date.parse(b.targetDate)), [stored]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dialog, setDialog] = useState<{ source?: TimerOrigin; initial?: CountdownInitial }>();
+
+  useFocusEffect(useCallback(() => {
+    if (editor !== 'open') return;
+    useViewState.setState({ section: '倒计时' });
+    setDialog({ initial: { editId, title, date, color } });
+    router.setParams({ editor: undefined, editId: undefined, title: undefined, date: undefined, color: undefined });
+  }, [editor, editId, title, date, color, router]));
+
+  const loadEvents = useCallback(async () => {
+    try {
+      await refreshCountdowns();
+    } catch {
+      // silently fail
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { void loadEvents(); }, [loadEvents]));
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await loadEvents();
+    setRefreshing(false);
+  }, [loadEvents]);
+
+  const handleDelete = (event: CountdownEvent) => showDialog(tr("确认删除"), tr("确定要删除倒计时「{0}」吗？", event.title), [
+    { text: tr("取消"), style: 'cancel' },
+    { text: tr("删除"), style: 'destructive', onPress: async () => {
+      try { await deleteCountdown(event.id); }
+      catch { showToast(tr("删除失败，请重试"), 'error'); }
+    } },
+  ]);
+
+  return (
+    <View className="flex-1" style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
+      <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 6, marginBottom: 4, padding: 3, borderRadius: 18, backgroundColor: isDark ? '#1F2937' : '#EDEFF0' }}>
+        {hourglassSections.map((value) => <Pressable key={value} accessibilityRole="tab"
+          accessibilityState={{ selected: section === value }} onPress={() => useViewState.setState({ section: value })}
+          style={{ flex: 1, alignItems: 'center', borderRadius: 15, paddingVertical: 8, backgroundColor: value === section ? pageThemes.countdown.color : 'transparent' }}>
+          <Text style={{ fontWeight: value === section ? '600' : '400', color: value === section ? '#FFFFFF' : isDark ? '#E5E7EB' : '#374151' }}>{tr(value)}</Text>
+        </Pressable>)}
+      </View>
+      <SectionPager tab="countdown">
+        <View style={{ width }} accessibilityElementsHidden={section !== '打卡'}
+          importantForAccessibility={section === '打卡' ? 'auto' : 'no-hide-descendants'}
+          pointerEvents={section === '打卡' ? 'auto' : 'none'}>
+          <HabitCards key={account} />
+        </View>
+        <View style={{ width }} accessibilityElementsHidden={section !== '倒计时'}
+          importantForAccessibility={section === '倒计时' ? 'auto' : 'no-hide-descendants'}
+          pointerEvents={section === '倒计时' ? 'auto' : 'none'}>
+          <ScrollView {...memory}
+            className="flex-1"
+            contentContainerStyle={{ paddingBottom: 96 }}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          >
+            {events.length === 0 ? (
+              <View className="flex-1 items-center justify-center pt-40">
+                <Ionicons name="hourglass-outline" size={56} color="#9CA3AF" />
+                <Text className="text-gray-400 text-base mt-4">{tr("暂无倒计时事件")}</Text>
+              </View>
+            ) : (
+              <View className="px-4 pt-4" style={{ gap: 10 }}>
+                {events.map((event) => (
+                  <CountdownCard
+                    key={event.id}
+                    countdown={event}
+                    onDelete={() => handleDelete(event)}
+                    onEdit={source => setDialog({ source, initial: {
+                      editId: event.id, title: event.title, date: event.targetDate, color: event.color,
+                    } })}
+                  />
+                ))}
+              </View>
+            )}
+          </ScrollView>
+          <TimerAddButton id={countdownCreateBoundary} label={tr("添加倒计时")} onPress={source => setDialog({ source })} />
+        </View>
+      </SectionPager>
+      {dialog && <CountdownEditor {...dialog} close={() => setDialog(undefined)} />}
+
+    </View>
+  );
+}

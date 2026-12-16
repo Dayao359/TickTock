@@ -1,0 +1,316 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Admin {
+  id          String         @id @default(cuid())
+  email       String         @unique
+  name        String
+  password    String // bcrypt hash
+  role        AdminRole      @default(NORMAL)
+  status      Status         @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  lastLoginAt DateTime?
+  logs            OperationLog[]
+  refreshSessions RefreshSession[]
+
+  @@map("admins")
+}
+
+model User {
+  id                 String            @id @default(cuid())
+  email              String            @unique
+  name               String
+  password           String // bcrypt hash
+  status             Status            @default(PENDING)
+  createdAt          DateTime          @default(now())
+  lastLoginAt        DateTime?
+  lastLoginIp        String?
+  resetCode          String?
+  resetCodeExpiresAt DateTime?
+  avatar             String?
+  tasks              Task[]
+  groups             TaskGroup[]
+  focusSessions      FocusSession[]
+  countdownEvents    CountdownEvent[]
+  habitCards         HabitCard[]
+  notifications      AppNotification[]
+  refreshSessions    RefreshSession[]
+  localSyncReceipts   LocalSyncReceipt[]
+  localImages         LocalImage[]
+
+  @@map("users")
+}
+
+model Task {
+  id            String     @id @default(cuid())
+  title         String @db.VarChar(200)
+  content       String?    @db.Text // 富文本 HTML
+  date          String? // 'YYYY-MM-DD'
+  priority      Priority   @default(NONE)
+  completed     Boolean    @default(false)
+  deleted       Boolean    @default(false)
+  pinned        Boolean    @default(false)
+  repeat        RepeatRule @default(NONE)
+  repeatDays    Int        @default(0)
+  repeatAnchor  Int?
+  scheduleZone  String?
+  reminder      String? // ISO datetime
+  reminderFired Boolean    @default(false)
+  attachments   String?    @db.Text
+  sortOrder     Int?
+  tags          String?    @db.Text // JSON array string
+  subtasks      String?    @db.Text // JSON array string
+  sourceId      String? // 重复任务来源
+  deletedAt     DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  userId        String
+  user          User       @relation(fields: [userId], references: [id])
+  groupId       String?
+  group         TaskGroup? @relation(fields: [groupId], references: [id])
+
+  @@index([userId])
+  @@index([groupId])
+  @@index([sourceId])
+  @@index([deleted, completed])
+  @@map("tasks")
+}
+
+model LocalSyncReceipt {
+  id String @id
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  revision String
+  digest String
+  @@index([userId])
+  @@map("local_sync_receipts")
+}
+
+model LocalImage {
+  id String
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  mime String
+  bytes Bytes @db.LongBlob
+  @@id([userId,id])
+  @@map("local_images")
+}
+
+model TaskGroup {
+  id        String   @id @default(cuid())
+  label     String
+  color     String
+  createdAt DateTime @default(now())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  tasks     Task[]
+
+  @@index([userId])
+  @@map("task_groups")
+}
+
+model Announcement {
+  id            String             @id @default(cuid())
+  title         String @db.VarChar(200)
+  content       String             @db.Text
+  targetUserIds String?            @db.Text // JSON array or null
+  status        AnnouncementStatus @default(DRAFT)
+  publishAt     DateTime?
+  publishedAt   DateTime?
+  createdBy     String
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@map("announcements")
+}
+
+model OperationLog {
+  id         String   @id @default(cuid())
+  adminId    String
+  admin      Admin    @relation(fields: [adminId], references: [id])
+  adminEmail String
+  action     String
+  targetId   String?
+  targetType String?
+  detail     String?  @db.Text // JSON string
+  ip         String
+  createdAt  DateTime @default(now())
+
+  @@index([adminId])
+  @@map("operation_logs")
+}
+
+model SystemConfig {
+  id                 Int      @id @default(1) // 单例
+  defaultGroups      String   @db.Text // JSON array
+  focusWorkDuration  Int      @default(25)
+  focusShortBreak    Int      @default(5)
+  focusLongBreak     Int      @default(15)
+  trashAutoClearDays Int      @default(30)
+  updatedAt          DateTime @updatedAt
+
+  @@map("system_config")
+}
+
+model FocusSession {
+  id        String   @id @default(cuid())
+  taskId    String?
+  startedAt DateTime
+  duration  Int // 秒
+  completed Boolean  @default(false)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("focus_sessions")
+}
+
+model CountdownEvent {
+  id         String @id @default(cuid())
+  title      String @db.VarChar(200)
+  targetDate String // ISO date
+  color      String
+  userId     String
+  user       User   @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("countdown_events")
+}
+
+model HabitCard {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestId   String
+  name        String
+  color       String
+  icon        String
+  countMode   String
+  dayMode     String
+  targetCount Int
+  targetDays  Int
+  reward      String
+  timeZone    String
+  revision    Int      @default(0)
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+  claimedAt   DateTime?
+  entries     HabitEntry[]
+
+  @@unique([userId, requestId])
+  @@map("habit_cards")
+}
+
+model HabitEntry {
+  id        String   @id @default(cuid())
+  cardId    String
+  card      HabitCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  requestId String
+  day       String
+
+  @@unique([cardId, requestId])
+  @@map("habit_entries")
+}
+
+model AppNotification {
+  id      String           @id @default(cuid())
+  message String
+  type    NotificationType @default(INFO)
+  time    DateTime         @default(now())
+  read    Boolean          @default(false)
+  userId  String
+  user    User             @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("app_notifications")
+}
+
+model EmailVerificationCode {
+  id        String              @id @default(cuid())
+  email     String
+  purpose   VerificationPurpose
+  code      String
+  expiresAt DateTime
+  createdAt DateTime            @default(now())
+
+  @@index([email, purpose])
+  @@index([expiresAt])
+  @@map("email_verification_codes")
+}
+
+model RefreshSession {
+  id             String         @id @default(cuid())
+  tokenHash      String         @unique @db.Char(64)
+  familyId       String         @db.VarChar(36)
+  subjectType    RefreshSubject
+  userId         String?
+  user           User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  adminId        String?
+  admin          Admin?         @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedByHash String?        @db.Char(64)
+  lastUsedAt     DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([familyId])
+  @@index([expiresAt])
+  @@index([subjectType, userId, revokedAt])
+  @@index([subjectType, adminId, revokedAt])
+  @@map("refresh_sessions")
+}
+
+enum AdminRole {
+  SUPER
+  NORMAL
+}
+
+enum Status {
+  ACTIVE
+  PENDING
+  DISABLED
+}
+
+enum Priority {
+  HIGH
+  MEDIUM
+  LOW
+  NONE
+}
+
+enum RepeatRule {
+  NONE
+  DAILY
+  WEEKDAY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  OFFLINE
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+}
+
+enum VerificationPurpose {
+  REGISTER
+}
+
+enum RefreshSubject {
+  USER
+  ADMIN
+}

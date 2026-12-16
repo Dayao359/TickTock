@@ -1,0 +1,50 @@
+import type { StateCreator } from 'zustand';
+
+import type { AppNotification, Task, TaskGroup } from '@/shared/types';
+
+export type TaskCreateDetails = Pick<Task, 'content' | 'date' | 'priority' | 'tags' | 'attachments'>
+  & Partial<Pick<Task, 'repeat' | 'repeatDays' | 'repeatAnchor' | 'scheduleZone' | 'reminder'>>;
+
+export interface TaskSlice {
+  tasks: Task[];
+  addTask: (title: string, groupId?: string | null, details?: TaskCreateDetails) => Promise<Task | null>;
+  updateTask: (id: string, updates: Partial<Task>) => Promise<boolean>;
+  renameTask: (id: string, title: string) => Promise<boolean>;
+  setTasksTrashed: (ids: string[], deleted: boolean) => Promise<string[]>;
+  softDeleteTask: (id: string) => Promise<void>;
+  restoreTask: (id: string) => Promise<void>;
+  permanentDeleteTask: (id: string) => Promise<boolean>;
+  emptyTrash: () => Promise<void>;
+  toggleComplete: (id: string) => Promise<void>;
+  togglePin: (id: string) => Promise<void>;
+  addSubtask: (taskId: string, title: string) => Promise<void>;
+  toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  getTasksByFilter: (filter: string) => Task[];
+  searchTasks: (query: string) => Task[];
+  reorderTasks: (orderedIds: string[]) => void;
+}
+
+export interface GroupSlice {
+  groups: TaskGroup[];
+  addGroup: (label: string, color?: string) => Promise<boolean>;
+  renameGroup: (id: string, label: string) => Promise<void>;
+  updateGroupColor: (id: string, color: string) => Promise<void>;
+  deleteGroup: (id: string) => Promise<void>;
+}
+
+export interface NotificationSlice {
+  notifications: AppNotification[];
+  markNotificationRead: (id: string) => Promise<void>;
+  clearNotifications: () => Promise<void>;
+}
+
+export interface WorkspaceLifecycleSlice {
+  hydrated:boolean;
+  loading: boolean;
+  reloadData: (options?: { silent?: boolean; tasks?: boolean; groups?: boolean; notifications?: boolean }) => Promise<void>;
+  clearAll: () => void;
+}
+
+export type WorkspaceState = TaskSlice & GroupSlice & NotificationSlice & WorkspaceLifecycleSlice;
+export type WorkspaceSlice<T> = StateCreator<WorkspaceState, [], [], T>;

@@ -1,0 +1,234 @@
+import { useTranslation } from '@/shared/i18n';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import KeyboardSafeScrollView from '@/shared/components/ui/KeyboardSafeScrollView';
+import EditorExpansion from '@/shared/components/ui/EditorExpansion';
+import { MotionModal } from '@/shared/components/ui/MotionWindow';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import Transition from 'react-native-screen-transitions';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useUIStore } from '@/state/ui/useUIStore';
+import { pageThemes } from '@/shared/components/navigation/pageThemes';
+import { taskAddButtonPosition } from '@/features/tasks/taskLayout';
+
+const light = {
+  paper: '#FFFFFF',
+  page: '#F8FAF9',
+  text: '#20332F',
+  muted: '#5B6B67',
+  line: '#DCE5E1',
+  field: '#F0F5F3',
+  accent: pageThemes.countdown.color,
+};
+const dark = {
+  paper: '#1F2937',
+  page: '#111827',
+  text: '#F1F5F4',
+  muted: '#B2C2BB',
+  line: '#394942',
+  field: '#293933',
+  accent: pageThemes.countdown.color,
+};
+export const useColors = () => useUIStore((s) => (s.isDark ? dark : light));
+
+export type TimerOrigin = { x: number; y: number };
+
+export function QuickTimerDialog({ title, close, editor, children, busy, source, saved }: {
+  title: string;
+  close: () => void;
+  source?: TimerOrigin;
+  saved: boolean;
+  editor?: (back: () => void) => ReactNode;
+  children: (expand: () => void) => ReactNode;
+  busy?: boolean;
+}) {
+  const tr = useTranslation();
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const host = useRef<View>(null);
+  const card = useRef<View>(null);
+  const [window, setWindow] = useState({ width: 0, height: 0 });
+  const [origin, setOrigin] = useState<LayoutRectangle>();
+  const [expanded, setExpanded] = useState(false);
+  const { width } = useWindowDimensions();
+  const height = Dimensions.get('screen').height;
+  const progress = useSharedValue(0);
+  const reduced = useReducedMotion();
+  const closing = useRef(false);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const dx = source ? source.x - width / 2 : 0;
+  const dy = source ? source.y - (height + insets.top - insets.bottom) / 2 : 0;
+  const motion = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateX: reduced ? 0 : dx * (1 - progress.value) },
+      { translateY: reduced ? 0 : dy * (1 - progress.value) },
+      { scale: reduced ? 1 : 0.14 + 0.86 * progress.value },
+    ],
+  }));
+  const shade = useAnimatedStyle(() => ({ opacity: 0.38 * progress.value }));
+  const finishClose = useCallback(() => closeRef.current(), []);
+  const shrink = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    Keyboard.dismiss();
+    progress.value = withTiming(0, { duration: reduced ? 0 : 180, easing: Easing.in(Easing.cubic) }, done => {
+      if (done) scheduleOnRN(finishClose);
+    });
+  }, [finishClose, progress, reduced]);
+  useEffect(() => () => cancelAnimation(progress), [progress]);
+  useEffect(() => {
+    if (saved && !expanded) shrink();
+  }, [saved, expanded, shrink]);
+  const open = () => {
+    if (!closing.current) progress.value = withTiming(1, { duration: reduced ? 0 : 250, easing: Easing.bezier(0.2, 0, 0.2, 1) });
+  };
+  const back = () => { if (!busy) { Keyboard.dismiss(); setExpanded(false); } };
+  const dismiss = () => {
+    if (busy) return;
+    if (expanded) back();
+    else shrink();
+  };
+  const expand = () => {
+    if (!host.current || !card.current) return;
+    Keyboard.dismiss();
+    card.current.measureLayout(host.current, (x, y, width, height) => {
+      setOrigin({ x, y, width, height });
+      setExpanded(true);
+    });
+  };
+
+  return <MotionModal transparent animationType="none" onShow={open} statusBarTranslucent navigationBarTranslucent
+    onRequestClose={() => Keyboard.isVisible() ? Keyboard.dismiss() : dismiss()}>
+    <View ref={host} collapsable={false} style={{ flex: 1 }} accessibilityViewIsModal
+      onLayout={({ nativeEvent: { layout } }) => setWindow({ width: layout.width, height: layout.height })}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#050d12' }, shade]} />
+      <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
+      <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'}
+        pointerEvents={expanded ? 'none' : 'box-none'} importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
+        style={{ flex: 1, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' }}>
+        <Animated.View ref={card} collapsable={false} style={[{ width: '100%', maxWidth: 360, maxHeight: '100%', backgroundColor: c.paper, borderRadius: 24, elevation: 12 }, motion]}>
+          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12 }}>
+            <View style={s.sheetHead}>
+              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.field, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name={editor ? 'checkmark' : 'time-outline'} size={19} color={c.accent} />
+              </View>
+              <Text accessibilityRole="header" style={[s.heading, { color: c.text, flex: 1, marginLeft: 10 }]}>{title}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} disabled={busy} onPress={dismiss} style={s.close}>
+                <Ionicons name="close" size={22} color={c.muted} />
+              </Pressable>
+            </View>
+            {children(expand)}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+      {editor && origin && <EditorExpansion active={expanded && !saved} onCollapsed={saved ? shrink : undefined}
+        origin={origin} window={window} background={c.paper}>{editor(back)}</EditorExpansion>}
+    </View>
+  </MotionModal>;
+}
+
+export function QuickTimerAction({ label, onPress, disabled, secondary }: {
+  label: string; onPress: () => void; disabled?: boolean; secondary?: boolean;
+}) {
+  const c = useColors();
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={{ flex: 1, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8,
+      backgroundColor: secondary ? c.field : '#137641', opacity: disabled ? 0.55 : 1 }}>
+    <Text style={{ fontWeight: '700', color: secondary ? c.text : '#FFFFFF' }}>{label}</Text>
+  </Pressable>;
+}
+
+export function EditorPage({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const tr = useTranslation();
+  const c = useColors();
+  const inset = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, paddingTop: inset.top, backgroundColor: c.paper }}>
+      <View
+        style={[
+          s.sheetHead,
+          {
+            paddingHorizontal: 12,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderColor: c.line,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={tr("返回")}
+          style={s.close}
+        >
+          <Ionicons name="arrow-back" size={22} color={c.text} />
+        </Pressable>
+        <Text style={[s.heading, { color: c.text }]}>{title}</Text>
+        <View style={s.close} />
+      </View>
+      <KeyboardSafeScrollView
+        keyboardDismissMode="none"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: inset.bottom + 24 }}
+      >
+        {children}
+      </KeyboardSafeScrollView>
+    </View>
+  );
+}
+
+export const countdownCreateBoundary = 'countdown-create';
+
+export function TimerAddButton({
+  id,
+  label,
+  onPress,
+}: {
+  id: string;
+  label: string;
+  onPress: (origin: TimerOrigin) => void;
+}) {
+  const inset = useSafeAreaInsets();
+  const c = useColors();
+  const button = useRef<View>(null);
+  return (
+    <View ref={button} collapsable={false}
+      style={[{ position: 'absolute', width: 56, height: 56 }, taskAddButtonPosition(inset.bottom)]}
+    >
+      <Transition.Boundary
+        id={id}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        style={[
+          { flex: 1, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+          { backgroundColor: c.accent },
+        ]}
+        onPress={() => button.current?.measureInWindow((x, y, w, h) => onPress({ x: x + w / 2, y: y + h / 2 }))}
+      >
+        <Ionicons name="add" size={28} color="#fff" />
+      </Transition.Boundary>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  sheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+  },
+  close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  heading: { fontSize: 20, fontWeight: '600', flexShrink: 1 },
+});

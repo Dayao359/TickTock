@@ -1,0 +1,10 @@
+{
+  "name": "ticktock-android",
+  "private": true,
+  "scripts": {
+    "start": "npm --prefix ../.. run android --",
+    "build": "node build.cjs",
+    "update": "cd ../.. && expo export --platform android --output-dir build-artifacts/android-export && python scripts/pack-mobile-update.py android"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

@@ -1,0 +1,293 @@
+import { t as tr } from '@/shared/i18n';
+import { tasksApi } from '@/features/tasks/api/tasksApi';
+import { getTodayStr, normalizeTask } from '@/shared/lib/taskUtils';
+import type { Priority, Task } from '@/shared/types';
+import type { TaskSlice, WorkspaceSlice } from '@/state/workspace/types';
+
+function generateId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
+  tasks: [],
+
+  addTask: async (title, groupId, details) => {
+    try {
+      const response = await tasksApi.create({
+        title, groupId: groupId || null,
+        ...(details && { ...details, priority: details.priority.toUpperCase() as Uppercase<Priority> }),
+        ...(details?.repeat && { repeat: details.repeat.toUpperCase() }),
+      });
+      if (!response.success) return null;
+      const task = normalizeTask(response.data);
+      set((state) => ({ tasks: [task, ...state.tasks] }));
+      return task;
+    } catch (error) {
+      console.error('添加任务失败:', error);
+      return null;
+    }
+  },
+
+  updateTask: async (id, updates) => {
+    const previous = get().tasks.find((task) => task.id === id);
+    const optimistic = !('attachments' in updates);
+    const applyUpdates = () => set((state) => ({
+      tasks: state.tasks.map((task) => task.id === id ? { ...task, ...updates } : task),
+    }));
+    if (optimistic) applyUpdates();
+
+    try {
+      const apiUpdates: Record<string, unknown> = { ...updates };
+      if ('group' in apiUpdates) {
+        apiUpdates.groupId = apiUpdates.group || null;
+        delete apiUpdates.group;
+      }
+      if (typeof apiUpdates.priority === 'string') {
+        apiUpdates.priority = apiUpdates.priority.toUpperCase();
+      }
+      if (typeof apiUpdates.repeat === 'string') {
+        apiUpdates.repeat = apiUpdates.repeat.toUpperCase();
+      }
+      const response = await tasksApi.update(id, apiUpdates);
+      if (!response.success) throw Error(tr("任务未保存"));
+      if (!optimistic) applyUpdates();
+      return true;
+    } catch (error) {
+      console.error('更新任务失败:', error);
+      if (optimistic && previous) {
+        set((state) => ({
+          tasks: state.tasks.map((task) => {
+            if (task.id !== id) return task;
+            const keys = Object.keys(updates) as (keyof Task)[];
+            const rollback = keys.filter((key) => task[key] === updates[key])
+              .map((key) => [key, previous[key]]);
+            return { ...task, ...Object.fromEntries(rollback) };
+          }),
+        }));
+      }
+      return false;
+    }
+  },
+
+  renameTask: async (id, title) => {
+    const response = await tasksApi.update(id, { title });
+    if (!response.success) return false;
+    set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, title } : t) }));
+    return true;
+  },
+
+  // Apply only acknowledged updates. A failed request must not roll back its siblings.
+  setTasksTrashed: async (ids, deleted) => {
+    const successes: string[] = [];
+    const unique = [...new Set(ids)];
+    for (let start = 0; start < unique.length; start += 4) {
+      const batch = unique.slice(start, start + 4);
+      const results = await Promise.allSettled(batch.map(id => tasksApi.update(id, { deleted })));
+      const acknowledged = new Set(batch.filter((_, i) => {
+        const result = results[i];
+        return result.status === 'fulfilled' && result.value.success;
+      }));
+      successes.push(...acknowledged);
+      if (acknowledged.size) {
+        const deletedAt = deleted ? new Date().toISOString() : undefined;
+        set(state => ({ tasks: state.tasks.map(t => acknowledged.has(t.id) ? { ...t, deleted, deletedAt } : t) }));
+      }
+    }
+    return successes;
+  },
+
+  softDeleteTask: async (id) => {
+    await get().updateTask(id, {
+      deleted: true,
+      completed: false,
+      deletedAt: new Date().toISOString(),
+    });
+  },
+
+  restoreTask: async (id) => {
+    await get().updateTask(id, { deleted: false, deletedAt: undefined });
+  },
+
+  permanentDeleteTask: async (id) => {
+    try {
+      const response = await tasksApi.delete(id);
+      if (!response.success) return false;
+      set((state) => ({ tasks: state.tasks.filter((task) => task.id !== id) }));
+      return true;
+    } catch (error) {
+      console.error('永久删除失败:', error);
+      return false;
+    }
+  },
+
+  emptyTrash: async () => {
+    const trashTasks = get().tasks.filter((task) => task.deleted);
+    if (trashTasks.length === 0) return;
+
+    const deletedIds = new Set<string>();
+    const batchSize = 5;
+    for (let index = 0; index < trashTasks.length; index += batchSize) {
+      const batch = trashTasks.slice(index, index + batchSize);
+      const results = await Promise.allSettled(batch.map((task) => tasksApi.delete(task.id)));
+      results.forEach((result, resultIndex) => {
+        if (result.status === 'fulfilled') deletedIds.add(batch[resultIndex].id);
+      });
+      if (results.some((result) => result.status === 'rejected')) {
+        console.error('清空回收站时存在删除失败的任务');
+      }
+    }
+
+    if (deletedIds.size > 0) {
+      set((state) => ({ tasks: state.tasks.filter((task) => !deletedIds.has(task.id)) }));
+    }
+  },
+
+  toggleComplete: async (id) => {
+    const task = get().tasks.find((item) => item.id === id);
+    if (!task) return;
+    const completed = !task.completed;
+    set((state) => ({
+      tasks: state.tasks.map((item) => (item.id === id ? { ...item, completed } : item)),
+    }));
+    try {
+      const response = await tasksApi.update(id, { completed });
+      if (!response.success) throw Error(tr("任务未保存"));
+      if (completed && task.repeat !== 'none') await get().reloadData();
+    } catch (error) {
+      console.error('更新失败:', error);
+      set((state) => ({
+        tasks: state.tasks.map((item) =>
+          item.id === id ? { ...item, completed: !completed } : item,
+        ),
+      }));
+    }
+  },
+
+  togglePin: async (id) => {
+    const task = get().tasks.find((item) => item.id === id);
+    if (!task) return;
+    const pinned = !task.pinned;
+    set((state) => ({
+      tasks: state.tasks.map((item) => (item.id === id ? { ...item, pinned } : item)),
+    }));
+    try {
+      await tasksApi.update(id, { pinned });
+    } catch (error) {
+      console.error('更新失败:', error);
+      set((state) => ({
+        tasks: state.tasks.map((item) => (item.id === id ? { ...item, pinned: !pinned } : item)),
+      }));
+    }
+  },
+
+  addSubtask: async (taskId, title) => {
+    const task = get().tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const previousTasks = get().tasks;
+    const subtask = { id: generateId(), title, completed: false };
+    const subtasks = [...task.subtasks, subtask];
+    set((state) => ({
+      tasks: state.tasks.map((item) => (item.id === taskId ? { ...item, subtasks } : item)),
+    }));
+    try {
+      await tasksApi.update(taskId, { subtasks });
+    } catch (error) {
+      console.error('添加子任务失败:', error);
+      set({ tasks: previousTasks });
+    }
+  },
+
+  toggleSubtask: async (taskId, subtaskId) => {
+    const task = get().tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const previousTasks = get().tasks;
+    const subtasks = task.subtasks.map((subtask) =>
+      subtask.id === subtaskId ? { ...subtask, completed: !subtask.completed } : subtask,
+    );
+    set((state) => ({
+      tasks: state.tasks.map((item) => (item.id === taskId ? { ...item, subtasks } : item)),
+    }));
+    try {
+      await tasksApi.update(taskId, { subtasks });
+    } catch (error) {
+      console.error('切换子任务失败:', error);
+      set({ tasks: previousTasks });
+    }
+  },
+
+  deleteSubtask: async (taskId, subtaskId) => {
+    const task = get().tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const previousTasks = get().tasks;
+    const subtasks = task.subtasks.filter((subtask) => subtask.id !== subtaskId);
+    set((state) => ({
+      tasks: state.tasks.map((item) => (item.id === taskId ? { ...item, subtasks } : item)),
+    }));
+    try {
+      await tasksApi.update(taskId, { subtasks });
+    } catch (error) {
+      console.error('删除子任务失败:', error);
+      set({ tasks: previousTasks });
+    }
+  },
+
+  reorderTasks: (orderedIds) => {
+    const taskMap = new Map(get().tasks.map((task) => [task.id, task]));
+    const reordered = orderedIds
+      .map((id) => taskMap.get(id))
+      .filter((task): task is Task => Boolean(task));
+    const orderedSet = new Set(orderedIds);
+    const remaining = get().tasks.filter((task) => !orderedSet.has(task.id));
+    set({ tasks: [...reordered, ...remaining] });
+
+    void tasksApi.update('reorder', { taskIds: orderedIds }).catch((error: unknown) => {
+      console.warn('[Reorder] Backend sync failed (non-critical):', error);
+    });
+  },
+
+  getTasksByFilter: (filter) => {
+    const today = getTodayStr();
+    let result: Task[];
+    switch (filter) {
+      case 'all':
+        result = get().tasks.filter((task) => !task.deleted);
+        break;
+      case 'today':
+        result = get().tasks.filter((task) => !task.deleted && task.date === today);
+        break;
+      case 'done':
+        result = get().tasks.filter((task) => task.completed && !task.deleted);
+        break;
+      case 'trash':
+        result = get().tasks.filter((task) => task.deleted);
+        break;
+      default:
+        if (filter.startsWith('tag:')) {
+          const tag = filter.slice(4);
+          result = get().tasks.filter((task) => !task.deleted && task.tags.includes(tag));
+        } else {
+          result = get().tasks.filter(
+            (task) => !task.deleted && (task.groupId === filter || task.group === filter),
+          );
+        }
+    }
+
+    return result.sort((first, second) => {
+      if (first.pinned !== second.pinned) return first.pinned ? -1 : 1;
+      if (first.completed !== second.completed) return first.completed ? 1 : -1;
+      return 0;
+    });
+  },
+
+  searchTasks: (query) => {
+    const normalizedQuery = query.trim().toLowerCase();
+    if (!normalizedQuery) return [];
+    return get().tasks.filter(
+      (task) =>
+        !task.deleted &&
+        (task.title.toLowerCase().includes(normalizedQuery) ||
+          task.content.toLowerCase().includes(normalizedQuery) ||
+          task.tags.some((tag) => tag.toLowerCase().includes(normalizedQuery))),
+    );
+  },
+});

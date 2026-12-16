@@ -1,0 +1,531 @@
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { useAuthStore } from '@/state/auth/useAuthStore';
+import { selectWorkspace } from './context';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  database,
+  enterProfile,
+  addLocalProfile,
+  localProfileChoices,
+  records,
+  selection,
+  renameProfile,
+  setMode,
+  savePreference,
+  preferences,
+} from './database';
+import { localRequest } from './repository';
+import { importBackup, exportBackup, pickBackup } from './backup';
+import { backupSchema, type Backup, type Profile } from './model';
+import { changeTimer, readTimer } from './timer';
+import { syncLocal } from './sync';
+import { scopedAccount, persistServer } from '@/shared/config/server';
+import { apiClient } from '@/shared/api/client';
+
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => jest.requireActual('crypto').randomUUID(),
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async (algorithm: string, value: string) =>
+    jest.requireActual('crypto').createHash(algorithm).update(value).digest('hex'),
+}));
+jest.mock('./driver', () => ({ openDatabaseAsync: async () => mockDriver }));
+jest.mock('./media', () => ({ savePhoto: jest.fn(), readPhoto: jest.fn() }));
+jest.mock('@/shared/api/client', () => ({ apiClient: { post: jest.fn(), put: jest.fn() } }));
+jest.mock('expo-sharing', () => ({
+  shareAsync: async (uri: string) => {
+    mockSnapshot = mockFiles.get(uri)!;
+  },
+}));
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: async () => ({ assets: [{ uri: 'picked' }], canceled: false }),
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  StorageAccessFramework: {
+    requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'external' }),
+    createFileAsync: async () => 'external/backup.json',
+    writeAsStringAsync: async (_uri: string, json: string) => {
+      mockSnapshot = json;
+    },
+  },
+}));
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: 'cache', document: 'document' },
+  File: class {
+    uri: string;
+    constructor(...parts: string[]) {
+      this.uri = parts.join('/');
+    }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
+    copy(destination: { uri: string }) {
+      mockFiles.set(destination.uri, mockFiles.get(this.uri)!);
+    }
+    get exists() {
+      return mockFiles.has(this.uri);
+    }
+    get size() {
+      return mockFiles.get(this.uri)?.length ?? 0;
+    }
+    write(s: string) {
+      mockFiles.set(this.uri, s);
+    }
+    text() {
+      return Promise.resolve(mockFiles.get(this.uri));
+    }
+    delete() {
+      mockFiles.delete(this.uri);
+    }
+  },
+}));
+let mockSnapshot = '';
+const mockFiles = new Map<string, string>();
+const directory = mkdtempSync(join(tmpdir(), 'ticktock-test-')),
+  filename = join(directory, 'local.sqlite');
+let sqlite = new DatabaseSync(filename);
+const params = (p: unknown[]) => p.flat() as (string | number | null)[];
+const mockDriver = {
+  execAsync: async (s: string) => sqlite.exec(s),
+  getFirstAsync: async (s: string, ...p: unknown[]) => sqlite.prepare(s).get(...params(p)) ?? null,
+  getAllAsync: async (s: string, ...p: unknown[]) => sqlite.prepare(s).all(...params(p)),
+  runAsync: async (s: string, ...p: unknown[]) => sqlite.prepare(s).run(...params(p)),
+  withExclusiveTransactionAsync: async (fn: (tx: unknown) => Promise<unknown>) => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      await fn(mockDriver);
+      sqlite.exec('COMMIT');
+    } catch (e) {
+      sqlite.exec('ROLLBACK');
+      throw e;
+    }
+  },
+};
+afterAll(() => {
+  sqlite.close();
+  rmSync(directory, { recursive: true, force: true });
+});
+let profile: Profile;
+beforeEach(async () => {
+  await database();
+  sqlite.exec(
+    'DELETE FROM receipt; DELETE FROM record; DELETE FROM timer; DELETE FROM selection; DELETE FROM profile',
+  );
+  profile = await enterProfile();
+});
+const tasks = async () => records(await database(), profile.id, 'tasks');
+const task = async (title: string) => {
+  await localRequest(profile.id, 'POST', '/tasks', { title });
+  return (await tasks())[0].id;
+};
+test('double entry, reopening the file and switching account modes keep the same identity and history', async () => {
+  const [a, b] = await Promise.all([enterProfile(), enterProfile()]);
+  expect(a).toEqual(b);
+  expect(a.name).toMatch(/^[\u3400-\u9fff]+$/);
+  expect(a.name).not.toContain('访客');
+  expect(a.avatar).toMatch(/^tt-avatar:/);
+  const id = await task('旅行清单');
+  await renameProfile({ ...a, name: '小树' });
+  await setMode('pending');
+  sqlite.close();
+  sqlite = new DatabaseSync(filename);
+  expect((await selection())?.mode).toBe('pending');
+  expect((await enterProfile()).id).toBe(a.id);
+  expect((await selection())?.name).toBe('小树');
+  expect((await tasks())[0].id).toBe(id);
+});
+test('backup round trip preserves IDs and preferences, a different identity stays separate, old backups cannot resurrect deletions', async () => {
+  const id = await task('第一条');
+  await savePreference(profile.id, 'theme', 'dark');
+  await exportBackup(profile);
+  mockFiles.set('picked', mockSnapshot);
+  const snapshot = (await pickBackup())!;
+  expect(snapshot.profile.id).toBe(profile.id);
+  expect(snapshot.preferences.theme).toBe('dark');
+  await localRequest(profile.id, 'DELETE', '/tasks/' + id);
+  const result = await importBackup(snapshot);
+  expect(result.added).toBe(0);
+  expect(result.conflicts).toHaveLength(1);
+  expect((await tasks())[0].value).toBeNull();
+  const other = { ...snapshot, profile: { ...snapshot.profile, id: randomUUID() } };
+  await importBackup(other);
+  await importBackup(other);
+  expect((await selection())?.id).toBe(profile.id);
+  expect(await records(await database(), other.profile.id)).toHaveLength(1);
+  expect((await preferences(other.profile.id)).theme).toBe('dark');
+  expect(backupSchema.safeParse({ ...other, version: 2 }).success).toBe(false);
+  await expect(
+    importBackup({ ...snapshot, profile: { ...profile, avatar: 'tt-image:' + 'a'.repeat(64) } }),
+  ).rejects.toThrow('附件');
+});
+test('an unreadable existing record never becomes an empty new identity', async () => {
+  const id = await task('已有内容');
+  await mockDriver.runAsync('UPDATE record SET value=? WHERE id=?', 'invalid', id);
+  await expect(enterProfile()).rejects.toThrow('原档案已保留');
+  expect((await selection())?.id).toBe(profile.id);
+  expect((await mockDriver.getFirstAsync('SELECT value FROM record WHERE id=?', id))?.value).toBe(
+    'invalid',
+  );
+});
+test.each([
+  ['android', 'ios'],
+  ['ios', 'android'],
+] as const)('a backup exported on %s restores on %s', async (source, destination) => {
+  const previous = Platform.OS;
+  try {
+    Platform.OS = source;
+    const id = await task('换机');
+    await exportBackup(profile);
+    mockFiles.set('picked', mockSnapshot);
+    Platform.OS = destination;
+    const backup = await pickBackup();
+    if (!backup) throw Error('没有备份');
+    sqlite.exec('DELETE FROM record; DELETE FROM selection; DELETE FROM profile');
+    await importBackup(backup);
+    const p = await enterProfile(backup.profile.id);
+    expect(p).toEqual(profile);
+    expect((await tasks())[0].id).toBe(id);
+  } finally {
+    Platform.OS = previous;
+  }
+});
+test('failed import rolls back the new identity and preceding records', async () => {
+  const id = await task('备份');
+  const fresh = randomUUID();
+  const b: Backup = {
+    format: 'TickTock',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile: { ...profile, id: fresh },
+    records: [
+      ...(await tasks()),
+      { kind: 'focus-sessions', id: randomUUID(), revision: randomUUID(), value: { duration: -1 } },
+    ],
+    preferences: {},
+    images: [],
+  };
+  await expect(importBackup(b)).rejects.toThrow();
+  expect(await records(await database(), fresh)).toHaveLength(0);
+  expect(await mockDriver.getFirstAsync('SELECT id FROM profile WHERE id=?', fresh)).toBeNull();
+  expect((await tasks())[0].id).toBe(id);
+});
+test('local groups, repeat tasks, attachments, check-ins, countdown and stats share the stored records', async () => {
+  await localRequest(profile.id, 'POST', '/groups', { label: '工作', color: '#336699' });
+  const group = (await records(await database(), profile.id, 'groups'))[0];
+  await localRequest(profile.id, 'POST', '/tasks', {
+    title: '整理',
+    groupId: group.id,
+    date: '2026-12-08',
+    repeat: 'DAILY',
+    attachments: ['tt-image:' + 'a'.repeat(64)],
+  });
+  const id = (await tasks())[0].id;
+  await localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: true });
+  await localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: true });
+  expect(await tasks()).toHaveLength(2);
+  await localRequest(profile.id, 'DELETE', '/groups/' + group.id);
+  expect((await tasks()).every((r) => r.value?.groupId === null)).toBe(true);
+  await localRequest(profile.id, 'POST', '/habits', {
+    name: '阅读',
+    color: '#123456',
+    icon: 'book-outline',
+    countMode: 'total',
+    dayMode: 'streak',
+    targetCount: 3,
+    targetDays: 1,
+    timeZone: 'UTC',
+    reward: '',
+  });
+  const h = (await records(await database(), profile.id, 'habits'))[0].id;
+  for (let i = 0; i < 2; i++)
+    await localRequest(profile.id, 'POST', '/habits/' + h + '/check-ins', {
+      requestId: 'one-entry',
+    });
+  expect((await localRequest(profile.id, 'GET', '/habits/' + h)).data).toMatchObject({
+    totalCount: 1,
+  });
+  await localRequest(profile.id, 'POST', '/countdown-events', {
+    title: '假期',
+    targetDate: '2027-01-01',
+    color: '#abcdef',
+  });
+  expect((await localRequest(profile.id, 'GET', '/stats')).data).toMatchObject({
+    totalTasks: 2,
+    completedTasks: 1,
+  });
+});
+test('task focus totals include earlier sessions and exclude other tasks', async () => {
+  const first = await task('周报');
+  const other = await task('读书');
+  for (const [taskId, duration, completed] of [[first, 60, false], [other, 1500, true], [first, 300, true]] as const) {
+    await localRequest(profile.id, 'POST', '/focus-sessions', {
+      taskId, duration, completed, startedAt: '2025-12-10T12:00:00Z',
+    });
+  }
+  expect((await localRequest(profile.id, 'GET', '/focus-sessions/summary?taskId=' + first)).data)
+    .toEqual({ seconds: 360, sessions: 2 });
+});
+
+test('local stats bucket focus durations independently from task completions', async () => {
+  const today = new Date();
+  const day = (daysAgo: number) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, 12);
+  const dateKey = (d: Date) =>
+    new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10);
+  await localRequest(profile.id, 'POST', '/tasks', {
+    title: 'Completed task',
+    completed: true,
+    date: dateKey(day(1)),
+  });
+  for (const [daysAgo, duration] of [[14, 75], [14, 105], [40, 120]]) {
+    await localRequest(profile.id, 'POST', '/focus-sessions', {
+      startedAt: day(daysAgo).toISOString(),
+      duration,
+      completed: true,
+      taskId: null,
+    });
+  }
+
+  expect((await localRequest(profile.id, 'GET', '/stats?days=30')).data).toMatchObject({
+    totalFocusMinutes: 5,
+    charts: {
+      dailyCompletion: expect.arrayContaining([{ date: dateKey(day(1)), count: 1 }]),
+      dailyFocus: Array.from({ length: 30 }, (_, i) => ({
+        date: dateKey(day(29 - i)),
+        minutes: i === 15 ? 3 : 0,
+      })),
+    },
+  });
+});
+test('merging an old backup preserves a cancelled or active timer; a fresh profile restores it', async () => {
+  const first = await changeTimer(profile.id, 'start', 1500, null);
+  await exportBackup(profile);
+  mockFiles.set('picked', mockSnapshot);
+  const backup = (await pickBackup())!;
+  await changeTimer(profile.id, 'stop', 1500, null);
+  await importBackup(backup);
+  expect(await readTimer(profile.id)).toBeNull();
+  expect(await changeTimer(profile.id, 'finish', 1500, null)).toBeNull();
+  expect(await records(await database(), profile.id, 'focus-sessions')).toEqual([]);
+  const second = await changeTimer(profile.id, 'start', 60, null);
+  await importBackup(backup);
+  expect((await readTimer(profile.id))?.id).toBe(second?.id);
+  sqlite.exec('DELETE FROM timer; DELETE FROM selection; DELETE FROM profile');
+  await importBackup(backup);
+  expect(await readTimer(profile.id)).toEqual(first);
+});
+test('ongoing weekly goals count once per local date and round-trip through portable backup', async () => {
+  const goal = {
+    name: '运动', icon: 'walk-outline', color: '#228855', countMode: 'weekly', dayMode: 'cumulative',
+    targetCount: 1, targetDays: 0, reward: '', timeZone: 'Asia/Shanghai', requestId: 'weekly-goal',
+  };
+  await localRequest(profile.id, 'POST', '/habits', goal);
+  const id = (await records(await database(), profile.id, 'habits'))[0].id;
+  const path = '/habits/' + id + '/check-ins';
+  await localRequest(profile.id, 'POST', path, { requestId: 'first-entry' });
+  const second = await localRequest(profile.id, 'POST', path, { requestId: 'second-entry' });
+  expect(second.data).toMatchObject({ totalCount: 1, todayCount: 1, qualifiedWeeks: 1, completedAt: null });
+  await exportBackup(profile);
+  const backup = backupSchema.parse(JSON.parse(mockSnapshot));
+  expect(backup.records.find(r => r.kind === 'habits')?.value).toMatchObject({
+    countMode: 'weekly', targetDays: 0, entries: [expect.objectContaining({ id: 'first-entry' })],
+  });
+  const restoredProfile = { ...backup.profile, id: randomUUID() };
+  await importBackup({ ...backup, profile: restoredProfile });
+  expect((await localRequest(restoredProfile.id, 'GET', '/habits/' + id)).data)
+    .toMatchObject({ id, countMode: 'weekly', totalCount: 1, qualifiedWeeks: 1 });
+  const earned = await localRequest(profile.id, 'PATCH', '/habits/' + id, { ...goal, targetDays: 1, reward: '休息' });
+  expect(earned.data).toMatchObject({ completedAt: expect.any(String), qualifiedWeeks: 1 });
+  const undone = await localRequest(profile.id, 'DELETE', path + '/first-entry');
+  expect(undone.data).toMatchObject({ completedAt: null, qualifiedWeeks: 0 });
+});
+
+test('habit creation retry reuses the card across reopen, and a replay cannot undo deletion', async () => {
+  const goal = {
+    name: '阅读',
+    icon: 'book-outline',
+    color: '#112233',
+    countMode: 'total',
+    dayMode: 'cumulative',
+    targetCount: 1,
+    targetDays: 1,
+    reward: '',
+    timeZone: 'UTC',
+    requestId: 'request-01',
+  };
+  const make = () => localRequest(profile.id, 'POST', '/habits', goal);
+  const [a, b] = await Promise.all([make(), make()]);
+  expect(b.data).toEqual(a.data);
+  const id = (await records(await database(), profile.id, 'habits'))[0].id;
+  sqlite.close();
+  sqlite = new DatabaseSync(filename);
+  expect((await make()).data).toMatchObject({ id });
+  expect(await records(await database(), profile.id, 'habits')).toHaveLength(1);
+  const checkIn = (requestId: string) =>
+    localRequest(profile.id, 'POST', '/habits/' + id + '/check-ins', { requestId });
+  await checkIn('entry-one');
+  const claim = await localRequest(profile.id, 'POST', '/habits/' + id + '/claim');
+  const undo = () => localRequest(profile.id, 'DELETE', '/habits/' + id + '/check-ins/entry-one');
+  expect((await undo()).data).toMatchObject({ completedAt: null, eligible: false, totalCount: 0 });
+  expect((await undo()).data).toMatchObject({ totalCount: 0 });
+  const again = await checkIn('entry-two');
+  expect(again.data).toMatchObject({
+    totalCount: 1,
+    eligible: true,
+    claimedAt: (claim.data as { claimedAt: string }).claimedAt,
+  });
+  await localRequest(profile.id, 'PATCH', '/habits/' + id, { ...goal, targetCount: 3 });
+  expect((await localRequest(profile.id, 'GET', '/habits/' + id)).data).toMatchObject({
+    completedAt: expect.any(String),
+  });
+  // Simulate the inconsistent state saved by an older build after undoing one of several check-ins.
+  sqlite
+    .prepare(
+      "UPDATE record SET value=json_remove(value, '$.keepCompletionAfterGoalEdit') WHERE profile=? AND kind='habits' AND id=?",
+    )
+    .run(profile.id, id);
+  expect((await localRequest(profile.id, 'GET', '/habits/' + id)).data).toMatchObject({
+    completedAt: null,
+    totalCount: 1,
+  });
+  const post = jest.mocked(apiClient.post);
+  post.mockReset();
+  post.mockResolvedValue({ data: { status: 'saved' } });
+  const stale = (await records(await database(), profile.id, 'habits'))[0];
+  sqlite
+    .prepare('INSERT INTO receipt VALUES(?,?,?,?,?)')
+    .run(profile.id, scopedAccount('account'), 'habits', id, stale.revision);
+  const upload = () =>
+    syncLocal(
+      profile.id,
+      'a@test',
+      'account',
+      async () => 'cloud',
+      () => undefined,
+      async () => 'cancel',
+    );
+  expect(await upload()).toBe(1);
+  expect(post).toHaveBeenCalledWith(
+    '/local-sync/record',
+    expect.objectContaining({
+      id,
+      previous: stale.revision,
+      value: expect.objectContaining({ completedAt: null, claimedAt: expect.any(String) }),
+    }),
+  );
+  expect(await upload()).toBe(0);
+  expect((await checkIn('entry-three')).data).toMatchObject({ totalCount: 2 });
+  await localRequest(profile.id, 'DELETE', '/habits/' + id);
+  await expect(make()).rejects.toThrow('已删除');
+});
+test('timer resumes after reopening and completes atomically only once', async () => {
+  const t = await changeTimer(profile.id, 'start', 60, null);
+  sqlite.close();
+  sqlite = new DatabaseSync(filename);
+  expect((await readTimer(profile.id))?.id).toBe(t?.id);
+  const spy = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 62000);
+  try {
+    await Promise.all([
+      changeTimer(profile.id, 'finish', 60, null),
+      changeTimer(profile.id, 'finish', 60, null),
+    ]);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await readTimer(profile.id)).toBeNull();
+  expect(await records(await database(), profile.id, 'focus-sessions')).toHaveLength(1);
+});
+test('creating a profile keeps the selection until login, and the startup preference restores the chosen profile', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockImplementation(async key => key === 'ticktock_privacy_accepted' ? 'true' : null);
+  useAuthStore.setState({ privacyAccepted: true });
+  const added = await addLocalProfile();
+  expect(await localProfileChoices()).toMatchObject({ selectedId: profile.id, autoLocal: false });
+  await useAuthStore.getState().enterLocal(added.id, true);
+  selectWorkspace(null);
+  useAuthStore.setState({ localId: null, user: null, loading: true, privacyAccepted: false });
+  await useAuthStore.getState().verifySession();
+  expect(useAuthStore.getState().user).toMatchObject({ id: added.id, avatar: added.avatar });
+  expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  selectWorkspace(null);
+});
+test.each(['restore', 'ungroup'] as const)(
+  'missing group allows pausing and resuming with %s',
+  async (choice) => {
+    const group = (
+      await localRequest(profile.id, 'POST', '/groups', { label: '工作', color: '#123456' })
+    ).data as { id: string };
+    const post = jest.mocked(apiClient.post);
+    post.mockReset();
+    post.mockResolvedValue({ data: { status: 'saved' } });
+    const expiry = {
+      isAxiosError: true,
+      response: { status: 409, data: { error: { code: 'SYNC_GROUP_MISSING' } } },
+    };
+    const upload = (select: () => Promise<'cancel' | 'restore' | 'ungroup'>) =>
+      syncLocal(
+        profile.id,
+        'a@test',
+        'account',
+        async () => 'local',
+        () => undefined,
+        select,
+      );
+    await upload(async () => 'cancel');
+    await localRequest(profile.id, 'POST', '/tasks', { title: '离线任务', groupId: group.id });
+    await localRequest(profile.id, 'POST', '/countdown-events', {
+      title: '出发',
+      targetDate: '2027-01-01',
+      color: '#fff',
+    });
+    post.mockRejectedValueOnce(expiry);
+    await expect(upload(async () => 'cancel')).rejects.toThrow('暂停');
+    const decide = jest.fn(async () => choice);
+    post.mockRejectedValueOnce(expiry);
+    expect(await upload(decide)).toBe(2);
+    expect(decide).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'tasks' }),
+      expect.objectContaining({ id: group.id }),
+    );
+    expect(post).toHaveBeenCalledWith(
+      '/local-sync/record',
+      expect.objectContaining({
+        missingGroup:
+          choice === 'restore'
+            ? { choice, group: { label: '工作', color: '#123456' }, revision: expect.any(String) }
+            : { choice },
+      }),
+    );
+    expect(await upload(decide)).toBe(0);
+    expect((await tasks())[0].value?.groupId).toBe(group.id);
+  },
+);
+test('interrupted uploads resume per record and per account', async () => {
+  await task('A');
+  await task('B');
+  const post = jest.mocked(apiClient.post);
+  post.mockReset();
+  post.mockResolvedValueOnce({ data: { status: 'saved' } }).mockRejectedValueOnce(Error('offline'));
+  const upload = (account: string, accountId = account) =>
+    syncLocal(
+      profile.id,
+      account,
+      accountId,
+      async () => 'cloud',
+      () => undefined,
+      async () => 'cancel',
+    );
+  await expect(upload('a@local.test')).rejects.toThrow('offline');
+  post.mockResolvedValue({ data: { status: 'saved' } });
+  expect(await upload('a@local.test')).toBe(1);
+  expect(await upload('a@local.test')).toBe(0);
+  expect(await upload('b@local.test')).toBe(2);
+  expect(await upload('a@local.test', 'new-account-with-reused-email')).toBe(2);
+  await persistServer('https://other.example.test');
+  expect(await upload('a@local.test')).toBe(2);
+  await persistServer(null);
+  expect(await upload('a@local.test')).toBe(0);
+});

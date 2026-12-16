@@ -1,0 +1,94 @@
+.tt-phone-login, .tt-hosted-phone .card-pf.tt-phone-login {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(21px + env(safe-area-inset-top,0px)) 28px env(safe-area-inset-bottom,0px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  color: #1f2937;
+  background: white;
+  font: 12.25px/17.5px system-ui,sans-serif;
+}
+.tt-phone-login > * { flex-shrink: 0; }
+.tt-phone-login *, .tt-phone-login *::before { box-sizing: border-box; }
+.tt-phone-brand, .tt-hosted-phone .login-pf-header.tt-phone-brand { text-align: center; margin: auto 0 35px; }
+.tt-phone-logo {
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: #3b82f6 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%223.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M24.2%207.07A13.6%2013.6%200%201%200%2032.93%2015.8M15.6%2020.4l3.6%203.6%2013.6-13.6%22%2F%3E%3C%2Fsvg%3E") center / 32px no-repeat;
+  box-shadow: 0 4px 8px #3b82f64d;
+}
+.tt-phone-logo svg { display: none; }
+.tt-phone-brand h1 { font: bold 26.25px/31.5px system-ui,sans-serif; margin: 0; color: #1f2937; }
+.tt-phone-brand p { margin: 3.5px 0 0; color: #6b7280; font-size: 14px; line-height: 21px; }
+.tt-phone-field, .tt-hosted-phone .form-group.tt-phone-field { margin: 0 0 14px; }
+.tt-phone-login .tt-phone-field label { display: block; font-size: 12.25px; line-height: 17.5px; margin: 0 0 7px; color: #374151; font-weight: 500; }
+.tt-phone-login :is(.tt-account,.tt-password) {
+  display: block; width: 100%; height: 44px; margin: 0; padding: 0 38.5px; font-size: 14px;
+  color: #1f2937; border: 1px solid #d1d5db; border-radius: 10.5px; background: #f9fafb no-repeat 14px center / 20px;
+}
+.tt-phone-login .tt-account { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%20stroke%3D%22%239ca3af%22%20stroke-width%3D%223.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2012q0-4%204-4h20q4%200%204%204v16q0%204-4%204H10q-4%200-4-4zM7%2012l13%2010%2013-10%22%2F%3E%3C%2Fsvg%3E"); }
+.tt-phone-login .tt-password { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%20stroke%3D%22%239ca3af%22%20stroke-width%3D%223.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2017v-5a8%208%200%200%201%2016%200v5M20%2024v4%22%2F%3E%3Crect%20x%3D%227%22%20y%3D%2217%22%20width%3D%2226%22%20height%3D%2218%22%20rx%3D%225%22%2F%3E%3C%2Fsvg%3E"); }
+.tt-password-wrap { position: relative; }
+.tt-password-wrap button { position: absolute; right: 0; top: 0; height: 44px; width: 48px; display: grid; place-items: center; color: #8793a6; background: transparent; border: 0; }
+.tt-phone-options,.tt-consent,.tt-phone-options label { display: flex; align-items: center; gap: 7px; }
+.tt-phone-options { justify-content: space-between; margin: 0 0 7px; }
+.tt-phone-login .tt-phone-options label, .tt-phone-login .tt-consent { min-height: 31.5px; margin: 0; font-size: 12.25px; color: #4b5563; font-weight: 400; }
+.tt-phone-login input[type=checkbox] {
+  position: static; appearance: none; display: grid; place-items: center;
+  width: 17.5px; height: 17.5px; margin: 0; border-radius: 3.5px; border: 1px solid #d1d5db; background: white;
+}
+.tt-phone-login input[type=checkbox]:checked { background: #3b82f6; border-color: #3b82f6; }
+.tt-phone-login input[type=checkbox]:checked::after {
+  content: ''; width: 5.5px; height: 10px; border-bottom: 1.5px solid white; border-right: 1.5px solid white;
+  transform: translateY(-1px) rotate(45deg);
+}
+.tt-phone-login .tt-phone-submit, .tt-hosted-phone #kc-login.tt-phone-submit {
+  width: 100%; height: 52.5px; margin: 0; border: 0; border-radius: 10.5px;
+  background: #3b82f6; color: white; font: 700 15.75px/24.5px system-ui,sans-serif;
+}
+.tt-phone-login .tt-phone-submit:disabled { background: #93c5fd; }
+.tt-phone-submit:active { transform: scale(.99); }
+.tt-phone-login .tt-phone-links a,.tt-phone-links button { color: #3b82f6; text-decoration: none; }
+.tt-phone-links { display: grid; justify-items: center; gap: 7px; margin-top: 21px; color: #6b7280; }
+.tt-phone-links button { background: none; border: 0; padding: 0; font: inherit; }
+.tt-phone-login .tt-phone-links .tt-consent a { color: #6b7280; }
+.tt-phone-login .tt-local-mode {
+  align-self: center; display: flex; align-items: center; min-height: 38.5px;
+  margin: auto 0 0; padding: 0 14px; color: #2563eb; text-decoration: none;
+}
+.login-pf-page .card-pf:not(.tt-phone-login) > .tt-local-mode {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; margin-top: 14px; padding: 0 14px;
+  color: #2563eb; text-decoration: none; font-size: 14px; font-weight: 500;
+}
+@media (max-height: 660px) {
+  .login-pf-page:has(.card-pf:not(.tt-phone-login) > .tt-local-mode) { padding-block: 4px; }
+  .login-pf-page .card-pf:not(.tt-phone-login):has(> .tt-local-mode) {
+    padding-block: 16px 4px;
+  }
+  .card-pf:has(> .tt-local-mode) #kc-page-title::before { margin-bottom: 10px; }
+  .card-pf:has(> .tt-local-mode) .login-pf-header { margin-bottom: 14px; }
+  .card-pf:has(> .tt-local-mode) #kc-info { margin-top: 6px; }
+}
+.tt-phone-links { padding-bottom: 21px; }
+.tt-hosted-phone .login-pf-page { display: block; padding: 0; background: #fff; }
+.tt-hosted-phone .card-pf.tt-phone-login { box-shadow: none; border: 0; border-radius: 0; }
+.tt-hosted-phone #kc-info[hidden] { display: none; }
+.tt-hosted-phone #kc-page-title::before { display: none; }
+.tt-hosted-phone #kc-page-title { display: grid; place-content: center; font-size: 26.25px; line-height: 31.5px; margin: 0; text-align: center; width: 100%; }
+.tt-hosted-phone #kc-info:has(#kc-info-wrapper:empty), .tt-hosted-phone #kc-info-wrapper:empty,
+.tt-hosted-phone .login-pf-settings:has(#kc-form-options[hidden]), .tt-hosted-phone #kc-form-options[hidden] { display: none; }
+.tt-hosted-phone #kc-form-buttons { margin: 0; }
+.tt-hosted-phone .tt-phone-login .tt-password-wrap .tt-password { border-radius: 10.5px; padding-right: 42px; }
+.tt-hosted-phone .tt-password-wrap button { border: 0; border-radius: 12px; background: transparent; box-shadow: none; }
+.tt-hosted-phone #kc-registration { margin: 0; }
+.tt-hosted-phone .tt-phone-login #kc-form-buttons { margin-bottom: 0; }

@@ -1,0 +1,10 @@
+{
+  "name": "ticktock-ios",
+  "private": true,
+  "scripts": {
+    "start": "node start.cjs",
+    "build": "bash build.sh",
+    "update": "cd ../.. && expo export --platform ios --output-dir build-artifacts/ios-export && python scripts/pack-mobile-update.py ios"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

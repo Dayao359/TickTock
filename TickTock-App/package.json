@@ -1,0 +1,129 @@
+{
+  "name": "ticktock_mobile",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "scripts": {
+    "postinstall": "patch-package && node scripts/patch-js-compat.mjs && node platforms/android/patch-react-native-gradle-plugin.mjs",
+    "release:android:update": "npm --prefix platforms/android run update",
+    "release:ios:update": "npm --prefix platforms/ios run update",
+    "preandroid": "node platforms/android/patch-react-native-gradle-plugin.mjs",
+    "start": "expo start",
+    "start:iphone": "node platforms/ios/start.cjs",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "build:android:preview": "npx -y eas-cli build -p android --profile preview",
+    "build:android:production": "npx -y eas-cli build -p android --profile production",
+    "build:android:production-apk": "npx -y eas-cli build -p android --profile production-apk",
+    "build:ios:development": "npx -y eas-cli build -p ios --profile development",
+    "build:ios:preview": "npx -y eas-cli build -p ios --profile preview",
+    "build:ios:production": "npx -y eas-cli build -p ios --profile production",
+    "build:ios:simulator": "npx -y eas-cli build -p ios --profile ios-simulator",
+    "build:ios:development-simulator": "npx -y eas-cli build -p ios --profile ios-development-simulator",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node --test scripts/check-js-compat.mjs",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "^15.1.1",
+    "@react-native-community/netinfo": "^12.0.1",
+    "@react-native-masked-view/masked-view": "0.3.2",
+    "@shopify/react-native-skia": "2.4.18",
+    "axios": "^1.22.0",
+    "babel-preset-expo": "~55.0.8",
+    "base64-js": "^1.5.1",
+    "expo": "~55.0.5",
+    "expo-application": "~55.0.8",
+    "expo-asset": "~55.0.8",
+    "expo-blur": "~55.0.8",
+    "expo-constants": "^55.0.7",
+    "expo-crypto": "~55.0.9",
+    "expo-dev-client": "~55.0.11",
+    "expo-document-picker": "~55.0.8",
+    "expo-file-system": "~55.0.10",
+    "expo-font": "^55.0.4",
+    "expo-haptics": "~55.0.8",
+    "expo-image-picker": "^55.0.11",
+    "expo-linking": "^55.0.7",
+    "expo-notifications": "~55.0.11",
+    "expo-router": "~55.0.4",
+    "expo-secure-store": "^55.0.8",
+    "expo-sharing": "~55.0.11",
+    "expo-sqlite": "~55.0.10",
+    "expo-status-bar": "~55.0.4",
+    "expo-updates": "~55.0.12",
+    "nativewind": "^4.2.2",
+    "patch-package": "8.0.1",
+    "react": "19.2.0",
+    "react-dom": "^19.2.0",
+    "react-native": "0.83.2",
+    "react-native-gesture-handler": "~2.30.0",
+    "react-native-liquid-tabs": "0.1.1",
+    "react-native-reanimated": "^4.2.2",
+    "react-native-safe-area-context": "5.7.0",
+    "react-native-screen-transitions": "3.13.0",
+    "react-native-screens": "4.24.0",
+    "react-native-svg": "15.15.3",
+    "react-native-worklets": "^0.7.4",
+    "socket.io-client": "^4.8.3",
+    "tailwindcss": "^3.4.19",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.11"
+  },
+  "devDependencies": {
+    "@testing-library/jest-native": "^5.4.3",
+    "@testing-library/react-native": "^13.3.3",
+    "@types/jest": "^29.5.14",
+    "@types/react": "~19.2.2",
+    "@types/react-test-renderer": "^19.3.1",
+    "eslint": "^9.39.4",
+    "eslint-config-expo": "^55.0.0",
+    "jest": "^29.7.0",
+    "jest-expo": "^55.0.11",
+    "prettier": "^3.8.1",
+    "react-test-renderer": "19.2.0",
+    "typescript": "~5.9.2"
+  },
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-haptics"
+        ],
+        "nativeModulesDir": "./platforms/android/modules"
+      }
+    }
+  },
+  "allowScripts": {
+    "unrs-resolver@1.11.1": true
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "overrides": {
+    "@expo/cli": {
+      "zod": "$zod"
+    },
+    "query-string": {
+      "decode-uri-component": "0.5.1"
+    },
+    "css-select": {
+      "css-what": "8.1.0"
+    },
+    "glob": "14.0.9",
+    "minimatch@>=7 <11.0.8": "11.0.13",
+    "babel-plugin-istanbul": {
+      "test-exclude": "7.0.2"
+    },
+    "metro": "0.83.8",
+    "metro-config": "0.83.8",
+    "chromium-edge-launcher": {
+      "rimraf": "6.1.4"
+    }
+  }
+}

@@ -1,0 +1,96 @@
+# Local-only standalone installation. The external MySQL template remains in deployment/docker.
+x-build: &build
+  context: .
+  dockerfile: deployment/docker/Dockerfile
+  args:
+    VITE_SOURCE_URL: "${VITE_SOURCE_URL:-}"
+
+services:
+  keys:
+    image: node:24-alpine
+    network_mode: none
+    command: ["node", "/setup/secrets.mjs"]
+    volumes:
+      - ./deployment/self-host/secrets.mjs:/setup/secrets.mjs:ro
+      - mysql-root:/run/mysql-root
+      - mysql-user:/run/mysql-user
+      - signing:/run/signing
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    environment:
+      MYSQL_DATABASE: ticktock
+      MYSQL_USER: ticktock
+      MYSQL_ROOT_PASSWORD_FILE: /run/mysql-root/password
+      MYSQL_PASSWORD_FILE: /run/mysql-user/password
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - mysql-root:/run/mysql-root:ro
+      - mysql-user:/run/mysql-user:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$$(cat /run/mysql-user/password)" mysql --protocol=TCP -h 127.0.0.1 -uticktock ticktock -e "SELECT 1" >/dev/null'
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 20
+
+  setup:
+    build: *build
+    command: ["sh", "self-host/start.sh", "setup"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      FIRST_ADMIN_EMAIL: "${FIRST_ADMIN_EMAIL:-admin@example.invalid}"
+      FIRST_ADMIN_PASSWORD_FILE: /run/bootstrap/password
+    volumes:
+      - mysql-user:/run/mysql-user:ro
+      - bootstrap:/run/bootstrap
+
+  app:
+    build: *build
+    restart: unless-stopped
+    command: ["sh", "self-host/start.sh", "app"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${TICKTOCK_PORT:-8080}:80"
+    environment:
+      NODE_ENV: production
+      PORT: "11100"
+      TRUST_LOCAL_PROXY: "true"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:${TICKTOCK_PORT:-8080}}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-465}"
+      SMTP_SECURE: "${SMTP_SECURE:-true}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+    volumes:
+      - mysql-user:/run/mysql-user:ro
+      - signing:/run/signing:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1/api/v1/ready').then(async r => process.exit(r.ok && (await r.json()).data?.status === 'ready' ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+volumes:
+  mysql-data:
+  mysql-root:
+  mysql-user:
+  signing:
+  bootstrap:

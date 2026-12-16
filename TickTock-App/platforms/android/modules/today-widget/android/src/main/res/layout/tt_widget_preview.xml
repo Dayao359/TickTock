@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:padding="16dp" android:orientation="vertical"
+    android:background="@drawable/tt_widget_bg" android:layout_width="match_parent" android:layout_height="match_parent">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+    <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:text="今日 ▾" android:singleLine="true" android:textStyle="bold" android:textSize="16sp" android:textColor="@color/tt_widget_text"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="＋" android:textSize="20sp" android:textColor="@color/tt_widget_accent"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:drawableStart="@drawable/tt_widget_circle" android:drawableTint="#EF4444" android:drawablePadding="8dp"
+        android:gravity="center_vertical" android:ellipsize="end" android:singleLine="true" android:text="提交本周周报" android:textColor="@color/tt_widget_text"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="工作"
+        android:background="@drawable/tt_widget_tag_bg" android:paddingStart="6dp" android:paddingEnd="6dp"
+        android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:textColor="@color/tt_widget_tag_text"/>
+  </LinearLayout>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+      android:gravity="center_vertical" android:drawableStart="@drawable/tt_widget_circle" android:drawableTint="#F59E0B" android:drawablePadding="8dp"
+      android:singleLine="true" android:ellipsize="end" android:text="整理会议纪要" android:textColor="@color/tt_widget_text"/>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+      android:gravity="center_vertical" android:drawableStart="@drawable/tt_widget_circle" android:drawableTint="#3B82F6" android:drawablePadding="8dp"
+      android:singleLine="true" android:ellipsize="end" android:text="阅读" android:textColor="@color/tt_widget_text"/>
+</LinearLayout>

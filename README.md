@@ -1,0 +1,104 @@
+# TickTock
+
+> **源码公开，个人和企业内部使用免费。** 允许自部署和内部修改。转卖软件或用本项目对外运营竞品须另获书面授权。详见[自用与内部使用许可](LICENSE)。
+
+在浏览器或手机上整理任务、安排重复日程、记录习惯，用专注计时和倒计日跟进计划。先在本机创建档案，再按需接入自己的同步服务。
+
+## 一键自部署
+
+安装支持 `--wait` 的 Docker Compose v2，在干净的源码目录运行。首次启动会下载镜像和依赖，创建 MySQL、应用密钥和首个管理员。服务仅绑定本机。
+
+```sh
+cd TickTock-Web
+docker compose up -d --build --wait
+docker compose run --rm --no-deps setup cat /run/bootstrap/password
+```
+
+最后一条命令只在可信的本地终端执行，输出首次口令。使用默认邮箱 `admin@example.invalid` 或自定义的 `FIRST_ADMIN_EMAIL`，打开[管理后台](http://localhost:8080/console/)和[个人工作区](http://localhost:8080/)。首次登录后修改口令。检查[就绪状态](http://localhost:8080/api/v1/ready)。完整的配置、重启、升级、备份恢复及外接 MySQL 说明见[自部署指南](TickTock-Web/deployment/SELF_HOST.md)。
+
+手机端在登录前设置可信服务器，已有账号先退出。真机上的 `localhost` 指向手机自身，连接电脑上的服务请先配置可访问的 HTTPS 域名和反向代理。详见[手机端指南](TickTock-App/README.md)。自托管同步、个人任务、导入导出及本地模式无需外部授权服务。
+
+## 先试用 Web 本地模式
+
+准备 Node.js 24 LTS 和 npm 11。从仓库根目录执行以下命令。
+
+```sh
+cd TickTock-Web
+npm ci
+npm run dev:customer
+```
+
+1. 打开 [本地工作区](http://localhost:11200/local)。如果端口已被占用，请在终端显示的地址后加 `/local`。
+2. 在「添加任务，回车保存」输入一条任务，回车后刷新，确认任务仍在。
+3. 从「管理档案」切换用户。不同浏览器、域名和端口各有自己的存储。清除站点数据前请先备份。
+
+这条路径无需账号、数据库或后端。依赖安装需要网络。开发服务器只供本地调试。
+
+## 选择运行方式
+
+| 要做什么 | 从哪里开始 |
+| --- | --- |
+| 浏览器端管理清单、任务和计时 | [Web 用户端](TickTock-Web/frontend/customer/)，React 与 Vite |
+| 在 Android 或 iOS 上运行 | [手机端开发指南](TickTock-App/README.md)，Expo 和 React Native，需构建原生开发包 |
+| 启用账号和同步 | [后端环境模板](TickTock-Web/backend/.env.example)，Express、Prisma 与 MySQL |
+| 查看管理后台 | [管理端源码](TickTock-Web/frontend/admin/)，需要已授权的管理员账号 |
+| 配置统一登录 | [可选的 Keycloak 扩展](TickTock-Web/deployment/keycloak/README.md) |
+
+Web 和 App 分别使用各自的 `package-lock.json`。所有 Web workspace 的依赖统一在 `TickTock-Web` 安装。
+
+## 可选的本地同步服务
+
+以下步骤适用于新建的开发环境。先准备独立的 MySQL 8 数据库和具有相应权限的开发账号。在 `TickTock-Web` 执行 `npm ci` 后继续。
+
+1. 把 `backend/.env.example` 复制为 `backend/.env`，填写 `DATABASE_URL` 和 `JWT_SECRET`。可以运行 `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"` 生成本机专用密钥。
+2. 核对数据库名称。只在空的开发库运行下面的初始化命令。已有资料的环境请先备份并核对 [数据库结构与升级 SQL](TickTock-Web/backend/prisma/)。
+3. 在其他终端分别运行 `npm run dev:customer` 和 `npm run dev:admin`。访问 [健康检查](http://localhost:11100/api/v1/health)、[用户端](http://localhost:11200/) 和 [管理端](http://localhost:11300/console/)。
+
+```sh
+npm run prisma:generate
+npm run prisma:push
+npm run dev:backend
+```
+
+- 内置账号注册和找回密码需要配置 SMTP。Redis 和统一登录为可选项。Web 开发版默认请求本机 11100 端口，生产版默认使用同源接口。
+- **没有预置管理员口令。** 创建数据表不会生成账号。[开发种子脚本](TickTock-Web/backend/prisma/seed.ts) 会删除已有业务数据，仅供一次性的测试库使用。生产库请勿运行。生产环境请按[独立引导与迁移说明](TickTock-Web/deployment/SELF_HOST.md)创建首个管理员。
+- 所有 `VITE_*` 和 `EXPO_PUBLIC_*` 变量会进入客户端。服务端凭据只放在后端环境中。移动更新默认关闭，配置同步地址不会启用更新。
+- [部署示例](TickTock-Web/deployment/docker/docker-compose.yml) 只启动应用容器，依赖外部数据库、Docker 网络及 HTTPS 反向代理。请自行配置 [生产环境文件](TickTock-Web/deployment/env/backend.env.example) 并替换示例域名。
+
+## 多设备实时刷新
+
+Web 和手机登录同一服务器的同一账号后，已保存的任务、清单、打卡、倒计时、专注及通知变更会通过 Socket.IO 提醒其他在线设备重新读取数据。反向代理需将 `/socket.io/` 的 WebSocket 升级请求转发到同一个后端。断线重连和回到前台时客户端会补拉。此实现面向单个后端进程，多副本部署需要共享事件通道。请避免同时在不同设备编辑同一字段，提交冲突仍可能以后写入的内容为准。
+
+本地档案保持独立。社区服务保留文件导入导出和自托管同步。客户端只在已登录的服务器提供历史版本接口时显示相应入口，纯本地模式不会请求历史记录。
+
+## 账号权益与扩展
+
+- 远端账号在设置中查看当前方案、有效期和额度。已登录用户用自己的访问令牌请求 `GET /api/v1/entitlements`。个人工作区及离线、导入、导出、自托管同步均不受扩展影响。客户端在离线时跳过查询。
+- 社区版始终返回 `community`，基础功能的 `limit` 和 `remaining` 为 `null`。无授权主机、付费配置或私有依赖。环境变量、请求参数和前端开关都无法装载扩展。
+- 服务端扩展使用[类型与路由](TickTock-Web/backend/src/entitlements.ts)和[独立入口](TickTock-Web/backend/src/server.ts)。只有编译到入口中的代码能注册动作。身份来自有效用户会话，功能与动作由服务端绑定，执行前必须原子验证有效期和额度。查询结果仅供展示。扩展不得拦截个人数据或备份路由。
+- 验证边界可运行 `npm run test:backend`。测试覆盖未登录、伪造用户和方案、拒绝后不执行操作及默认社区行为。
+
+## 贡献与验证
+
+从各自子目录执行。Web 的 UAC 集成测试在构建后运行，使用本机临时身份服务和模拟数据。
+
+| 目录 | 检查命令 |
+| --- | --- |
+| `TickTock-Web` | `npm run prisma:generate`、`npm run lint`、`npm test`、`npm run build`、`node --test backend/tests/uac-flow.cjs` |
+| `TickTock-App` | `npm ci`、`npm run lint`、`npm run typecheck`、`npm test -- --runInBand` |
+| Git 仓库根目录 | 暂存改动后执行 `node scripts/check-source.mjs`，核对拟提交文件名与常见凭据格式 |
+
+请参阅[贡献流程](CONTRIBUTING.md)和[发布前检查](RELEASE.md)。提交变更时请附复现步骤和相关测试。避免上传个人档案、备份、抓包、密钥和构建产物。自动检查只能识别部分问题，提交前还请手动审阅差异。安全问题请参阅 [安全说明](SECURITY.md)。
+
+## 许可
+
+Copyright (c) 2026 Dayao359 and TickTock contributors
+
+本项目的原创部分使用 [TickTock 自用与内部使用许可协议 1.0](LICENSE)。这是一份有使用限制的源码许可。
+
+- 个人生活、工作、接单管理和企业内部业务可免费使用。支持自行部署、修改与内部运行。
+- 可以查看代码、Fork、提交补丁，按许可无偿分享源码。保留权利声明，标明修改。
+- 未经书面许可，不得售卖源码、安装包或镜像，不得换皮销售或对外运营竞争性服务。免费竞品也适用。为客户在其控制的独立环境内单纯提供安装维护劳务，见许可第二条。
+- 现有个人功能、自部署与当前提供的官方云功能保持免费。后续新增的可选增值功能可单独收费。云服务规则和源码授权分开说明。
+
+如需另行授权，请通过[项目议题](https://github.com/Dayao359/TickTock/issues)请求私下联系，勿公开敏感信息。详见[许可全文](LICENSE)、[贡献约定](CONTRIBUTING.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。独立许可的组件仍遵循原许可。

@@ -1,0 +1,57 @@
+.clock-popup {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  background: transparent;
+}
+.clock-popup::backdrop { background: transparent; }
+.clock-panel {
+  position: absolute;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) auto;
+  column-gap: 6px;
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid #e2e6ed;
+  color: #1f2937;
+  background: #fff;
+  box-shadow: 0 4px 12px #15213b24;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+.clock-column { display: flex; flex-direction: column; }
+.clock-column strong { font-weight: 600; padding: 4px 0; }
+.clock-column [role=radiogroup] {
+  position: relative;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.clock-column button {
+  display: block;
+  width: 100%;
+  height: 48px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.clock-column button[aria-checked=true] { background: #e8f0fe; color: #255cc2; font-weight: 700; }
+.clock-panel footer { display: flex; grid-column: span 2; }
+.clock-panel footer button { flex: 1; min-height: 44px; color: #64748b; }
+.clock-panel footer button:last-child { color: #255cc2; font-weight: 700; }
+.clock-panel footer button:disabled { opacity: .4; }
+.dark .clock-panel { background: #293445; color: #f3f4f6; border-color: #465165; }
+.dark .clock-column button[aria-checked=true] { background: #344d74; color: #accaff; }
+.dark .clock-panel footer button { color: #c6cfdc; }
+.dark .clock-panel footer button:last-child { color: #9dbdff; }
+@media (prefers-reduced-motion: no-preference) {
+  .clock-panel { animation: clock-fade 150ms ease-out; }
+  @keyframes clock-fade { from { opacity: 0; } }
+}

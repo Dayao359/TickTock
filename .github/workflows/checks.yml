@@ -1,0 +1,86 @@
+name: Source and build checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [TickTock-Web, TickTock-App]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      SCARF_ANALYTICS: 'false'
+      SKIP_SKIA_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
+      - name: Check tracked source files
+        if: matrix.project == 'TickTock-Web'
+        run: node scripts/package-source.mjs ../community-ci.zip
+        working-directory: .
+      - run: npm ci --include=dev --no-audit --no-fund
+      - name: Check dependency advisories and collect license notices
+        run: |
+          npm audit --include=dev --audit-level=high
+          npm audit --omit=dev --audit-level=high
+          node ../scripts/license-report.mjs --notices ${{ matrix.project }}
+      - name: Check Web packages
+        if: matrix.project == 'TickTock-Web'
+        run: |
+          npm run prisma:generate
+          npm run test:self-host
+          npm run lint
+          npm test
+          npm run build
+          node --test backend/tests/uac-flow.cjs
+      - name: Check App and export native bundles
+        if: matrix.project == 'TickTock-App'
+        env:
+          EXPO_OFFLINE: '1'
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test -- --runInBand
+          npx --no-install expo export -p android -p ios --max-workers 2
+          node scripts/check-export-fonts.mjs
+
+  self-host:
+    env:
+      COMPOSE_PROJECT_NAME: ticktock-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: TickTock-Web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: docker compose config -q
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - run: node deployment/self-host/smoke.mjs
+      - name: Stop isolated CI services
+        if: always()
+        run: docker compose down

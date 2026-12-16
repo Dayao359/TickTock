@@ -1,0 +1,34 @@
+.pc-entry { min-height:100dvh; display:grid; place-items:center; padding:32px; background:var(--color-app-bg,#f5f6fb); }
+.pc-card { width:min(100%,680px); background:var(--color-surface,white); border:1px solid #8883; border-radius:20px; padding:36px 40px; box-shadow:0 12px 48px #2328540b; }
+.pc-account { max-width:440px; }
+.pc-brand,.pc-local,.pc-local-shortcut,.pc-check,.pc-workspace>header { display:flex; align-items:center; gap:9px; }
+.pc-brand { color:var(--color-primary,#5b5fef); font-weight:700; }
+.pc-card h1 { margin:20px 0; font-size:26px; font-weight:650; }
+.pc-card p,.pc-check,.pc-card small { color:var(--color-gray-500,#657084); font-size:14px; }
+.pc-form { display:grid; gap:16px; max-width:430px; }
+.pc-form label,.pc-profile-name { display:grid; gap:5px; font-size:14px; }
+.pc-form input,.pc-inline-edit input { border:1px solid #8886; border-radius:9px; padding:9px 12px; background:var(--color-surface,white); width:100%; }
+.pc-primary { background:var(--color-primary,#5b5fef); color:white; padding:9px 18px; border-radius:9px; font-weight:600; }
+.pc-card button:disabled,.pc-form button:disabled { opacity:.5; cursor:default; }
+.pc-card [role=alert],.pc-form [role=alert] { color:#c03748; }
+.pc-card [role=status] { margin-top:12px; }
+.pc-card nav { display:flex; justify-content:space-between; margin-top:20px; color:var(--color-primary,#5b5fef); font-size:14px; }
+.pc-local,.pc-local-shortcut { border:1px solid #8884; border-radius:10px; padding:10px 16px; justify-content:center; margin-top:22px; }
+.pc-local-shortcut { position:absolute; top:12px; right:32px; }
+.pc-profiles ul { margin:22px 0 0; padding:0; }
+.pc-profiles li { display:flex; align-items:center; flex-wrap:wrap; gap:14px; border-top:1px solid #8883; padding:14px 0; }
+.pc-profiles li button { font-size:14px; }
+.pc-avatar { display:grid; place-items:center; width:40px; height:40px; background:#6861eb15; color:#6861ca; border-radius:12px; }
+.pc-profile-name { flex:1; min-width:70px; overflow-wrap:anywhere; }
+.pc-inline-edit { display:flex; align-items:center; gap:12px; }
+.pc-inline-edit button { white-space:nowrap; }
+.pc-check { margin-top:20px; }
+.pc-workspace { height:100dvh; display:flex; flex-direction:column; }
+.pc-workspace>header { padding:8px 20px; background:var(--color-surface,white); border-bottom:1px solid #8883; font-size:13px; }
+.pc-workspace>header a { margin-left:auto; color:var(--color-primary,#5b5fef); }
+.pc-workspace>.h-screen { flex:1; height:0; min-height:0; }
+.pc-habits { max-width:900px; margin:0 auto; padding:28px; height:100%; overflow:auto; }
+.pc-habits h1 { font-size:22px; font-weight:650; margin-bottom:16px; }
+.pc-habits .task-fab { position:static; display:grid; place-items:center; margin-left:auto; width:40px; height:40px; border-radius:12px; background:var(--color-primary,#5b5fef); color:white; }
+.pc-habits .fixed:has(>[role=dialog]) { align-items:center; justify-content:center; }
+.pc-habits [role=dialog] { max-width:520px; border-radius:18px; }

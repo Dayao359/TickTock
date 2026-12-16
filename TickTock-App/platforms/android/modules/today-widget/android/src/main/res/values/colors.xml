@@ -1,0 +1,11 @@
+<resources>
+  <color name="tt_widget_paper">#F9FBFF</color>
+  <color name="tt_widget_text">#192C48</color>
+  <color name="tt_widget_accent">#265EC8</color>
+  <color name="tt_widget_tag_bg">#E9EEF5</color>
+  <color name="tt_widget_tag_text">#48596F</color>
+  <color name="tt_widget_menu_surface">#FFFFFF</color>
+  <color name="tt_widget_menu_border">#E2E6ED</color>
+  <color name="tt_widget_menu_ink">#1F2937</color>
+  <color name="tt_widget_menu_selected">#2563EB</color>
+</resources>

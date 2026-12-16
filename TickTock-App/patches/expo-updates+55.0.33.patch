@@ -1,0 +1,168 @@
+diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
+--- a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
++++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
+@@ -25,6 +25,7 @@
+ import expo.modules.updates.manifest.ManifestMetadata
+ import expo.modules.updates.procedures.CheckForUpdateProcedure
+ import expo.modules.updates.procedures.FetchUpdateProcedure
++import expo.modules.updates.procedures.FetchUpdateCancellation
+ import expo.modules.updates.procedures.RelaunchProcedure
+ import expo.modules.updates.procedures.StartupProcedure
+ import expo.modules.updates.reloadscreen.ReloadScreenManager
+@@ -262,7 +263,7 @@
+   }
+ 
+   override suspend fun fetchUpdate() = suspendCancellableCoroutine { continuation ->
+-    val procedure = FetchUpdateProcedure(context, updatesConfiguration, logger, databaseHolder, updatesDirectory, fileDownloader, selectionPolicy, launchedUpdate, controllerScope) {
++    val procedure = FetchUpdateProcedure(context, updatesConfiguration, logger, databaseHolder, updatesDirectory, fileDownloader, selectionPolicy, launchedUpdate, controllerScope, continuation.context[FetchUpdateCancellation]) {
+       continuation.resume(it)
+     }
+     stateMachine.queueExecution(procedure)
+diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
+--- a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
++++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
+@@ -17,6 +17,7 @@
+ import expo.modules.updates.logging.UpdatesErrorCode
+ import expo.modules.updates.logging.UpdatesLogger
+ import expo.modules.updates.manifest.ManifestMetadata
++import expo.modules.updates.procedures.FetchUpdateCancellation
+ import expo.modules.updates.manifest.ResponseHeaderData
+ import expo.modules.updates.manifest.ResponsePartHeaderData
+ import expo.modules.updates.manifest.ResponsePartInfo
+@@ -792,6 +793,7 @@
+   private suspend fun downloadData(request: Request, progressListener: FileDownloadProgressListener? = null): Response =
+     suspendCancellableCoroutine { continuation ->
+       val call = client.newCall(request)
++      continuation.context[FetchUpdateCancellation]?.track(call)
+ 
+       continuation.invokeOnCancellation {
+         call.cancel()
+diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/Loader.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/Loader.kt
+--- a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/Loader.kt
++++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/Loader.kt
+@@ -18,6 +18,8 @@
+ import expo.modules.updates.logging.UpdatesLogger
+ import expo.modules.updates.manifest.ManifestMetadata
+ import expo.modules.updates.manifest.Update
++import expo.modules.updates.procedures.FetchUpdateCancellation
++import kotlin.coroutines.coroutineContext
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+@@ -147,6 +149,7 @@
+       // insert into database but don't try to load any assets;
+       // the RN runtime will take care of that and we don't want to cache anything
+       val updateEntity = update.updateEntity
++      coroutineContext[FetchUpdateCancellation]?.beginCommit()
+       database.updateDao().insertUpdate(updateEntity!!)
+       database.updateDao().markUpdateFinished(updateEntity)
+       this.updateEntity = updateEntity
+@@ -246,6 +249,7 @@
+ 
+     // Wait for all asset downloads to complete - this will throw the first exception that occurs
+     assetDownloadJobs.awaitAll()
++    coroutineContext[FetchUpdateCancellation]?.beginCommit()
+ 
+     try {
+       database.withTransaction {
+diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateProcedure.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateProcedure.kt
+--- a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateProcedure.kt
++++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateProcedure.kt
+@@ -27,6 +27,7 @@
+   private val selectionPolicy: SelectionPolicy,
+   private val launchedUpdate: UpdateEntity?,
+   private val scope: CoroutineScope,
++  private val cancellation: FetchUpdateCancellation? = null,
+   private val callback: (IUpdatesController.FetchUpdateResult) -> Unit
+ ) : StateMachineProcedure() {
+   override val loggerTimerLabel = "timer-fetch-update"
+@@ -36,10 +37,14 @@
+ 
+     val database = databaseHolder.database
+     try {
+-      val loaderResult = startRemoteLoader(database, procedureContext)
++      val loaderResult = cancellation?.download { startRemoteLoader(database, procedureContext, this) }
++        ?: startRemoteLoader(database, procedureContext, scope)
++      cancellation?.beginCommit()
+       processSuccessLoaderResult(loaderResult, procedureContext)
+     } catch (e: CancellationException) {
+-      throw e
++      if (cancellation?.cancelled != true) throw e
++      procedureContext.processStateEvent(UpdatesStateEvent.DownloadComplete())
++      callback(IUpdatesController.FetchUpdateResult.ErrorResult(e))
+     } catch (e: Exception) {
+       logger.error("Failed to download new update", e)
+       procedureContext.processStateEvent(
+@@ -51,7 +56,7 @@
+     }
+   }
+ 
+-  private suspend fun startRemoteLoader(database: UpdatesDatabase, procedureContext: ProcedureContext): Loader.LoaderResult {
++  private suspend fun startRemoteLoader(database: UpdatesDatabase, procedureContext: ProcedureContext, downloadScope: CoroutineScope): Loader.LoaderResult {
+     val remoteLoader = RemoteLoader(
+       context,
+       updatesConfiguration,
+@@ -60,7 +65,7 @@
+       fileDownloader,
+       updatesDirectory,
+       launchedUpdate,
+-      scope
++      downloadScope
+     )
+ 
+     remoteLoader.assetLoadProgressBlock = { progress ->
+diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateCancellation.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateCancellation.kt
+new file mode 100644
+--- /dev/null
++++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/procedures/FetchUpdateCancellation.kt
+@@ -0,0 +1,50 @@
++package expo.modules.updates.procedures
++
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
++import okhttp3.Call
++import kotlin.coroutines.AbstractCoroutineContextElement
++import kotlin.coroutines.CoroutineContext
++
++/** One foreground fetch, including HTTP response bodies still being streamed to disk. */
++class FetchUpdateCancellation : AbstractCoroutineContextElement(Key) {
++  companion object Key : CoroutineContext.Key<FetchUpdateCancellation>
++
++  private val calls = mutableListOf<Call>()
++  private var worker: Job? = null
++  private var committing = false
++  @Volatile var cancelled = false
++    private set
++
++  @Synchronized fun cancel(): Boolean {
++    if (committing) return false
++    cancelled = true
++    worker?.cancel()
++    calls.forEach { it.cancel() }
++    calls.clear()
++    return true
++  }
++
++  @Synchronized internal fun track(call: Call) {
++    if (cancelled) call.cancel() else calls.add(call)
++  }
++
++  @Synchronized internal fun beginCommit() {
++    if (cancelled) throw CancellationException("Update download cancelled")
++    committing = true
++    calls.clear()
++  }
++
++  internal suspend fun <T> download(block: suspend CoroutineScope.() -> T): T = coroutineScope {
++    val task = async(this@FetchUpdateCancellation, start = CoroutineStart.LAZY, block = block)
++    synchronized(this@FetchUpdateCancellation) {
++      worker = task
++      if (cancelled) task.cancel()
++    }
++    task.await()
++  }
++}

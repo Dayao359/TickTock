@@ -1,0 +1,5 @@
+<resources>
+  <string name="tt_widget_name">今日</string>
+  <string name="tt_widget_create">新建任务</string>
+  <string name="tt_widget_placeholder">打开 TickTock 查看今日任务</string>
+</resources>

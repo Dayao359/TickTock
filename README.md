@@ -1,12 +1,56 @@
-# TickTock
+<p align="center">
+  <a href="https://ticktock.ucuuoyz.com/"><img src="TickTock-Web/frontend/customer/public/ticktock-192.png" width="76" height="76" alt="TickTock"></a>
+</p>
 
-**免费在线使用 · [https://ticktock.ucuuoyz.com](https://ticktock.ucuuoyz.com/)**
+<h1 align="center">TickTock</h1>
 
-[打开网页版](https://ticktock.ucuuoyz.com/app) · [免登录体验](https://ticktock.ucuuoyz.com/local) · [下载安卓版（APK）](https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk) · [自部署指南](TickTock-Web/deployment/SELF_HOST.md)
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-用 TickTock 管理任务、安排重复日程、记录习惯，还能用专注计时和倒计日跟进计划。
+<p align="center">
+  <strong>好好过完今天。</strong><br>
+  用清单和日历安排任务，留出专注时间，记录每天的小习惯。
+</p>
 
-使用官方服务无需自行部署。网页版和安卓版登录同一账号即可免费同步。选择免登录体验时，数据只保存在当前浏览器中。
+<p align="center">
+  <a href="https://github.com/Dayao359/TickTock/actions/workflows/checks.yml"><img src="https://github.com/Dayao359/TickTock/actions/workflows/checks.yml/badge.svg?branch=main" alt="源码与构建检查"></a>
+  <a href="TickTock-Web/"><img src="https://img.shields.io/github/languages/top/Dayao359/TickTock?logo=typescript&amp;logoColor=white" alt="主要开发语言 TypeScript"></a>
+  <a href="TickTock-App/README.md"><img src="https://img.shields.io/badge/React_Native-202938?logo=react&amp;logoColor=61DAFB" alt="React Native"></a>
+  <a href="TickTock-Web/deployment/SELF_HOST.md"><img src="https://img.shields.io/badge/Docker_Compose-086DD7?logo=docker&amp;logoColor=white" alt="Docker Compose"></a>
+</p>
+
+<p align="center">
+  <strong>免费在线使用 · <a href="https://ticktock.ucuuoyz.com/">https://ticktock.ucuuoyz.com</a></strong><br>
+  <a href="https://ticktock.ucuuoyz.com/app">打开网页版</a> ·
+  <a href="https://ticktock.ucuuoyz.com/local">免登录体验</a> ·
+  <a href="https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk">下载安卓版（APK）</a> ·
+  <a href="TickTock-Web/deployment/SELF_HOST.md">自部署指南</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/desktop-dark.png">
+    <img src=".github/readme/desktop.png" width="100%" alt="桌面网页版显示分类清单、读书会提纲、标签和子任务">
+  </picture>
+</p>
+
+## 从一条待办到一次专注
+
+在手机上记下「整理读书会提纲」，给它标上优先级。准备动笔时，选中这条任务，开始 25 分钟专注。晚上读完书，再给「睡前阅读」打个卡。
+
+<p align="center">
+  <img src=".github/readme/tasks.png" width="31%" alt="今日任务和优先级">
+  <img src=".github/readme/focus.png" width="31%" alt="关联读书会任务的专注倒计时">
+  <img src=".github/readme/habits.png" width="31%" alt="睡前阅读、每周运动和喝水的打卡进度">
+</p>
+<p align="center"><sub>手机网页版 · 今日任务 / 专注计时 / 习惯打卡</sub></p>
+
+## 选择数据保存方式
+
+| 使用方式 | 数据保存在何处 | 如何开始 |
+| --- | --- | --- |
+| 官方云同步 | 官方服务器，网页和安卓端登录同一账号即可免费同步 | [打开网页版](https://ticktock.ucuuoyz.com/app) |
+| 免登录体验 | 仅保存在当前浏览器，清除站点数据前请先导出 | [进入本地模式](https://ticktock.ucuuoyz.com/local) |
+| 自部署 | 自己的服务器，支持多设备同步和导入导出 | [用 Docker 启动](#一键自部署) |
 
 > **源码公开，个人和企业内部使用免费。** 允许自部署和内部修改。转卖软件或用本项目对外运营竞品须另获书面授权。详见[自用与内部使用许可](LICENSE)。
 
@@ -24,7 +68,7 @@ docker compose run --rm --no-deps setup cat /run/bootstrap/password
 
 手机端在登录前设置可信服务器，已有账号先退出。真机上的 `localhost` 指向手机自身，连接电脑上的服务请先配置可访问的 HTTPS 域名和反向代理。详见[手机端指南](TickTock-App/README.md)。自托管同步、个人任务、导入导出及本地模式无需外部授权服务。
 
-## 先试用 Web 本地模式
+## 从源码运行 Web 本地模式
 
 准备 Node.js 24 LTS 和 npm 11。从仓库根目录执行以下命令。
 
@@ -40,7 +84,7 @@ npm run dev:customer
 
 这条路径无需账号、数据库或后端。依赖安装需要网络。开发服务器只供本地调试。
 
-## 选择运行方式
+## 开发入口
 
 | 要做什么 | 从哪里开始 |
 | --- | --- |
@@ -108,3 +152,16 @@ Copyright (c) 2026 Dayao359 and TickTock contributors
 - 现有个人功能、自部署与当前提供的官方云功能保持免费。后续新增的可选增值功能可单独收费。云服务规则和源码授权分开说明。
 
 如需另行授权，请通过[项目议题](https://github.com/Dayao359/TickTock/issues)请求私下联系，勿公开敏感信息。详见[许可全文](LICENSE)、[贡献约定](CONTRIBUTING.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。独立许可的组件仍遵循原许可。
+
+## GitHub Star 趋势
+
+如果 TickTock 帮你安排好了一天，欢迎在 [GitHub](https://github.com/Dayao359/TickTock) 点个 Star。
+
+<p align="center">
+  <a href="https://www.star-history.com/#Dayao359/TickTock&amp;Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Dayao359/TickTock&amp;type=Date&amp;theme=dark">
+      <img src="https://api.star-history.com/svg?repos=Dayao359/TickTock&amp;type=Date" width="720" alt="TickTock 在 GitHub 上的累计 Star 数变化">
+    </picture>
+  </a>
+</p>

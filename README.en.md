@@ -2,13 +2,14 @@
   <a href="https://ticktock.ucuuoyz.com/"><img src="TickTock-Web/frontend/customer/public/ticktock-192.png" width="76" height="76" alt="TickTock"></a>
 </p>
 
-<h1 align="center">TickTock</h1>
+<h1 align="center">TickTock · Self-hosted task manager for web and Android</h1>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
 <p align="center">
   <strong>Make time for what matters today.</strong><br>
-  Plan tasks on a calendar, focus on one thing at a time and track daily habits.
+  Plan your day with a to-do list and calendar. Pick a task for the Pomodoro timer and log your progress in the habit tracker.<br>
+  Local mode keeps data in your browser without an account. Sync across devices with the free cloud service or host your own server using Docker Compose.
 </p>
 
 <p align="center">
@@ -19,11 +20,15 @@
 </p>
 
 <p align="center">
-  <strong>Free to use online · <a href="https://ticktock.ucuuoyz.com/">https://ticktock.ucuuoyz.com</a></strong><br>
+  <strong><a href="https://ticktock.ucuuoyz.com/local">Try without signing in</a></strong> ·
   <a href="https://ticktock.ucuuoyz.com/app">Open the web app</a> ·
-  <a href="https://ticktock.ucuuoyz.com/local">Try without signing in</a> ·
-  <a href="https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk">Download Android (APK)</a> ·
-  <a href="TickTock-Web/deployment/SELF_HOST.md">Self-hosting guide</a>
+  <a href="https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk">Download the Android APK</a> ·
+  <a href="TickTock-Web/deployment/SELF_HOST.md">Self-hosting guide</a> ·
+  <a href="https://ticktock.ucuuoyz.com/">Website</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE">Source available</a> · Free for individuals and for internal use by organizations.
 </p>
 
 <p align="center">
@@ -35,7 +40,7 @@
 
 ## From a task to a focus session
 
-Add “Outline the book club discussion” to your list and set its priority. When you’re ready to write, link the task to a 25-minute focus session. After reading that evening, check off your bedtime reading habit.
+On your phone, add “Outline the book club discussion” to your list and set a date and priority. Once the task syncs, you’ll see it on the web calendar. When you’re ready to write, link the task to a 25-minute focus session. After reading that evening, check off your bedtime reading habit.
 
 <p align="center">
   <img src=".github/readme/tasks.png" width="31%" alt="Today's tasks and priorities">
@@ -50,13 +55,13 @@ Add “Outline the book club discussion” to your list and set its priority. Wh
 | --- | --- | --- |
 | Free cloud sync | On the official server. Sign in with the same account on the web and Android. | [Open the web app](https://ticktock.ucuuoyz.com/app) |
 | No sign-in | Only in this browser. Export your data before clearing site storage. | [Try local mode](https://ticktock.ucuuoyz.com/local) |
-| Self-hosted | On your own server, with multi-device sync, import and export. | [Start with Docker](#self-host-with-docker-compose) |
+| Self-hosted | In MySQL on your server, with multi-device sync, import and export. | [Start with Docker Compose](#self-host-with-docker-compose) |
 
-> **Source available. Free for personal and internal business use.** You can self-host and modify TickTock for internal use. Resale and competing hosted services require written permission. See the [Personal and Internal Use License](LICENSE).
+> You can host and modify TickTock for yourself or your organization. You need written permission to sell the software, host it for others or use it to offer a competing product, even for free. See the [Personal and Internal Use License](LICENSE).
 
 ## Self-host with Docker Compose
 
-Install Docker Compose v2 with support for `--wait`. Run these commands from the root of a clean checkout. On first launch, Compose downloads the images and dependencies, sets up MySQL, generates the application secrets and creates the first administrator account. By default, the service only listens on the local machine.
+Install Docker Compose v2 with support for Linux containers and `--wait`. Run these commands from the root of a clean checkout. On first launch, Compose downloads the images and dependencies, sets up MySQL, generates the application secrets and creates the first administrator account. By default, the service only listens on the local machine.
 
 ```sh
 cd TickTock-Web
@@ -153,7 +158,7 @@ The original parts of TickTock are available under the [TickTock Personal and In
 
 - Personal use, work, freelance project management and internal business use are free. You can self-host, modify and run TickTock internally.
 - You may review the code, fork the repository, submit patches and share source code free of charge under the license. Retain all rights notices and identify your changes.
-- Written permission is required to sell source code, installers or container images, resell a rebranded version or use TickTock to offer a competing service to others, even for free. For installation and maintenance work in a separate environment controlled by a client, see Section 2 of the license.
+- Written permission is required to sell source code, installers or container images, resell a rebranded version, host accounts or instances for others, or use TickTock to offer a competing product or service, even for free. For installation and maintenance work in a separate environment controlled by a client, see Section 2 of the license.
 - Existing personal features, self-hosting and current official cloud features remain free. New optional features may carry a separate fee. Cloud service terms are independent of the source license.
 
 For other licensing arrangements, [open an issue](https://github.com/Dayao359/TickTock/issues) to request a private conversation. Keep sensitive details out of public posts. See the [full license](LICENSE), [contribution terms](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Separately licensed components retain their original licenses.

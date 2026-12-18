@@ -2,13 +2,14 @@
   <a href="https://ticktock.ucuuoyz.com/"><img src="TickTock-Web/frontend/customer/public/ticktock-192.png" width="76" height="76" alt="TickTock"></a>
 </p>
 
-<h1 align="center">TickTock</h1>
+<h1 align="center">TickTock · 可自部署的个人任务管理工具</h1>
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 <p align="center">
   <strong>好好过完今天。</strong><br>
-  用清单和日历安排任务，留出专注时间，记录每天的小习惯。
+  用任务清单和日历安排一天，选一项待办开启番茄钟，用习惯打卡记录进度。<br>
+  免登录体验时，数据只保存在当前浏览器。要在 Web 和 Android 之间同步，可使用免费官方云，或用 Docker Compose 自部署。
 </p>
 
 <p align="center">
@@ -19,11 +20,15 @@
 </p>
 
 <p align="center">
-  <strong>免费在线使用 · <a href="https://ticktock.ucuuoyz.com/">https://ticktock.ucuuoyz.com</a></strong><br>
+  <strong><a href="https://ticktock.ucuuoyz.com/local">免登录体验</a></strong> ·
   <a href="https://ticktock.ucuuoyz.com/app">打开网页版</a> ·
-  <a href="https://ticktock.ucuuoyz.com/local">免登录体验</a> ·
   <a href="https://ticktock.ucuuoyz.com/api/v1/mobile-updates/builds/latest.apk">下载安卓版（APK）</a> ·
-  <a href="TickTock-Web/deployment/SELF_HOST.md">自部署指南</a>
+  <a href="TickTock-Web/deployment/SELF_HOST.md">自部署指南</a> ·
+  <a href="https://ticktock.ucuuoyz.com/">官网</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE">源码公开（Source Available）</a>，个人自用和组织内部使用免费。
 </p>
 
 <p align="center">
@@ -35,7 +40,7 @@
 
 ## 从一条待办到一次专注
 
-在手机上记下「整理读书会提纲」，给它标上优先级。准备动笔时，选中这条任务，开始 25 分钟专注。晚上读完书，再给「睡前阅读」打个卡。
+在手机上记下「整理读书会提纲」，选好日期和优先级。同步后，就能在网页版的「时光日历」里看到它。准备动笔时，选中这条任务，开始 25 分钟的番茄专注。晚上读完书，再给「睡前阅读」打个卡。
 
 <p align="center">
   <img src=".github/readme/tasks.png" width="31%" alt="今日任务和优先级">
@@ -50,13 +55,13 @@
 | --- | --- | --- |
 | 官方云同步 | 官方服务器，网页和安卓端登录同一账号即可免费同步 | [打开网页版](https://ticktock.ucuuoyz.com/app) |
 | 免登录体验 | 仅保存在当前浏览器，清除站点数据前请先导出 | [进入本地模式](https://ticktock.ucuuoyz.com/local) |
-| 自部署 | 自己的服务器，支持多设备同步和导入导出 | [用 Docker 启动](#一键自部署) |
+| 自部署 | 自有服务器上的 MySQL 数据库，支持多设备同步和导入导出 | [用 Docker Compose 启动](#一键自部署) |
 
-> **源码公开，个人和企业内部使用免费。** 允许自部署和内部修改。转卖软件或用本项目对外运营竞品须另获书面授权。详见[自用与内部使用许可](LICENSE)。
+> 个人和组织可为自用部署和修改 TickTock。销售软件、对外提供托管服务或用本项目发布竞品（即使免费）须另获书面授权。详见[自用与内部使用许可](LICENSE)。
 
 ## 一键自部署
 
-安装支持 `--wait` 的 Docker Compose v2，在干净的源码目录运行。首次启动会下载镜像和依赖，创建 MySQL、应用密钥和首个管理员。服务仅绑定本机。
+安装支持 Linux 容器和 `--wait` 的 Docker Compose v2，在干净的仓库根目录运行。首次启动会下载镜像和依赖，创建 MySQL、应用密钥和首个管理员。服务仅绑定本机。
 
 ```sh
 cd TickTock-Web
@@ -148,7 +153,7 @@ Copyright (c) 2026 Dayao359 and TickTock contributors
 
 - 个人生活、工作、接单管理和企业内部业务可免费使用。支持自行部署、修改与内部运行。
 - 可以查看代码、Fork、提交补丁，按许可无偿分享源码。保留权利声明，标明修改。
-- 未经书面许可，不得售卖源码、安装包或镜像，不得换皮销售或对外运营竞争性服务。免费竞品也适用。为客户在其控制的独立环境内单纯提供安装维护劳务，见许可第二条。
+- 未经书面许可，不得销售源码、安装包或镜像，不得换皮销售、对外代管账号或托管实例，也不得利用本项目向他人提供竞争性产品或服务。免费竞品也适用。为客户在其控制的独立环境内单纯提供安装维护劳务，见许可第二条。
 - 现有个人功能、自部署与当前提供的官方云功能保持免费。后续新增的可选增值功能可单独收费。云服务规则和源码授权分开说明。
 
 如需另行授权，请通过[项目议题](https://github.com/Dayao359/TickTock/issues)请求私下联系，勿公开敏感信息。详见[许可全文](LICENSE)、[贡献约定](CONTRIBUTING.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。独立许可的组件仍遵循原许可。

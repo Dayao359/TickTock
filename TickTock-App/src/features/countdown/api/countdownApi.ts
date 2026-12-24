@@ -5,10 +5,10 @@ import type { CountdownEvent } from '@/shared/types';
 export const countdownApi = {
   list: (silent = false) => apiClient.get('/countdown-events', { silent }) as Promise<CountdownListResponse>,
 
-  create: (data: { title: string; targetDate: string; color: string }) =>
+  create: (data: Omit<CountdownEvent, 'id'>) =>
     apiClient.post('/countdown-events', data) as Promise<ApiResponse<CountdownEvent>>,
 
-  update: (id: string, data: { title: string; targetDate: string; color: string }) =>
+  update: (id: string, data: Omit<CountdownEvent, 'id'>) =>
     apiClient.put('/countdown-events/' + encodeURIComponent(id), data) as Promise<ApiResponse<CountdownEvent>>,
 
   delete: (id: string) =>

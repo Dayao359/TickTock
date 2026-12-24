@@ -1,5 +1,6 @@
 import { useTranslation } from '@/shared/i18n';
 import { useEffect, useState } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { MotionModal as Modal } from '@/shared/components/ui/MotionWindow';
 import {
@@ -10,7 +11,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { backgroundDownload, cancelDownload, refreshApk, resumeUpdate, startUpdate, useApkTransfer, useUpdateTransfer } from '../updateTransfer';
+import {
+  backgroundDownload, cancelDownload, installDownloadedApk, refreshApk, resumeUpdate,
+  startApk, startUpdate, useApkTransfer, useUpdateTransfer,
+} from '../updateTransfer';
 import { apkTransfer } from '../mobileUpdates';
 import { useUIStore } from '@/state/ui/useUIStore';
 
@@ -19,16 +23,18 @@ function TransferDialog() {
   const { useUpdates } = require('expo-updates') as typeof import('expo-updates');
   const tr = useTranslation();
   const transfer = useUpdateTransfer();
-  const apk = useApkTransfer(s => s.status);
-  const isApk = apk.phase === 'download';
-  const phase = isApk ? 'download' : transfer.phase;
-  const error = transfer.error;
+  const { status: apk, error: apkError, retry: apkRetry } = useApkTransfer();
+  const isApk = apk.phase === 'download' || !!apkRetry;
+  const phase = apkRetry ? 'failed' : isApk ? 'download' : transfer.phase;
+  const error = isApk ? apkError : transfer.error;
   const { downloadProgress } = useUpdates();
   const dark = useUIStore((s) => s.isDark);
+  const accent = dark ? '#95BAFF' : '#245FE3';
   const [hint, setHint] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelFailed, setCancelFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const canCancel = phase === 'download' && !!(isApk ? apkTransfer?.cancelApk : apkTransfer?.cancelDownload);
   async function cancel() {
     if (cancelling) return;
@@ -67,7 +73,27 @@ function TransferDialog() {
   const failed = phase === 'failed';
   const cancelLabel = cancelling ? tr("正在取消…") : tr("取消下载");
   const backgroundLabel = tr("后台下载");
-  const dismiss = () => useUpdateTransfer.setState({ phase: 'idle', error: '' });
+  const dismiss = () => {
+    if (retrying) return;
+    if (apkRetry) useApkTransfer.setState({ retry: null });
+    else useUpdateTransfer.setState({ phase: 'idle', error: '', retryDownload: false });
+  };
+  const canRetry = apkRetry === 'install' || (apkRetry === 'download' ? !!apk.build : transfer.retryDownload);
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    setCancelFailed(false);
+    setHint(false);
+    try {
+      if (apkRetry === 'install') await installDownloadedApk();
+      else if (apkRetry === 'download' && apk.build) await startApk(apk.build);
+      else await startUpdate();
+    } catch {
+      useApkTransfer.setState({ error: tr("安装包下载失败，请重试") });
+    } finally {
+      setRetrying(false);
+    }
+  }
   const notify = () => {
     if (failed) {
       dismiss();
@@ -85,11 +111,11 @@ function TransferDialog() {
       navigationBarTranslucent
       onRequestClose={notify}
     >
-      <View style={styles.backdrop} accessibilityViewIsModal>
+      <SafeAreaView style={styles.backdrop} accessibilityViewIsModal>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={notify} />
         <View
           accessible={false}
-          style={[styles.card, { backgroundColor: dark ? '#1F2937' : '#fff' }]}
+          style={[styles.card, { backgroundColor: dark ? '#202A39' : '#FFFFFF' }]}
         >
           <View style={styles.row}>
             <Text
@@ -98,7 +124,7 @@ function TransferDialog() {
             >
               {title}
             </Text>
-            {!failed && !indeterminate && <Text style={styles.percent}>{percent}%</Text>}
+            {!failed && !indeterminate && <Text style={[styles.percent, { color: accent }]}>{percent}%</Text>}
           </View>
           {!failed && (
             <View
@@ -114,12 +140,12 @@ function TransferDialog() {
                 <Animated.View
                   style={[
                     styles.bar,
-                    { width: '40%' },
+                    { width: '40%', backgroundColor: accent },
                     movingBar,
                   ]}
                 />
               ) : (
-                <View style={[styles.bar, { width: `${percent}%` }]} />
+                <View style={[styles.bar, { width: `${percent}%`, backgroundColor: accent }]} />
               )}
             </View>
           )}
@@ -132,7 +158,7 @@ function TransferDialog() {
               : waiting || (hint
                 ? tr("正在更新，请稍后")
                 : phase === 'download'
-                  ? tr("选择后台下载后，可在「应用更新」查看进度。")
+                  ? tr("可在「设置 → 应用更新」查看进度")
                   : tr("正在应用更新…"))}
           </Text>
           {phase === 'download' && <View style={styles.actions}>
@@ -144,7 +170,7 @@ function TransferDialog() {
                 disabled={cancelling}
                 onPress={cancel}
                 android_ripple={{ color: dark ? '#475469' : '#D4DEE9' }}
-                style={[styles.action, { backgroundColor: dark ? '#2C3747' : '#EFF2F6' }]}
+                style={[styles.action, { backgroundColor: dark ? '#324054' : '#EFF3F8' }]}
               >
                 <Text numberOfLines={1} adjustsFontSizeToFit
                   style={[styles.actionLabel, { color: dark ? '#E5E7EB' : '#354253' }]}>
@@ -154,27 +180,29 @@ function TransferDialog() {
             )}
             <Pressable accessibilityRole="button" accessibilityLabel={backgroundLabel} disabled={cancelling}
               accessibilityState={{ disabled: cancelling }}
-              android_ripple={{ color: dark ? '#345579' : '#C8DFFA' }}
+              android_ripple={{ color: '#578FFF' }}
               onPress={backgroundDownload} style={[styles.action, !canCancel && styles.singleAction,
-                { backgroundColor: dark ? '#213952' : '#E2EEFF' }]}>
+                { backgroundColor: '#2863E9' }]}>
               <Text numberOfLines={1} adjustsFontSizeToFit
-                style={[styles.actionLabel, { color: dark ? '#93B9FF' : '#2462BC' }]}>{backgroundLabel}</Text>
+                style={[styles.actionLabel, { color: '#FFFFFF' }]}>{backgroundLabel}</Text>
             </Pressable>
           </View>}
           {failed && (
             <View style={[styles.row, { justifyContent: 'flex-end', gap: 16 }]}>
-              <Pressable accessibilityRole="button" onPress={dismiss} style={styles.link}>
+              <Pressable accessibilityRole="button" disabled={retrying} onPress={dismiss} style={styles.link}>
                 <Text style={{ color: dark ? '#BDC8D6' : '#536174' }}>{tr("关闭")}</Text>
               </Pressable>
-              {error.startsWith(tr("下载")) && (
-                <Pressable accessibilityRole="button" onPress={startUpdate} style={styles.link}>
-                  <Text style={styles.percent}>{tr("重试")}</Text>
+              {canRetry && (
+                <Pressable accessibilityRole="button" disabled={retrying} onPress={retry} style={styles.link}>
+                  <Text style={[styles.percent, { color: accent }]}>
+                    {apkRetry === 'install' ? tr("安装更新") : tr("重试")}
+                  </Text>
                 </Pressable>
               )}
             </View>
           )}
         </View>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -183,6 +211,7 @@ export default function UpdateOverlay() {
   const phase = useUpdateTransfer((s) => s.phase);
   const display = useUpdateTransfer(s => s.display);
   const apk = useApkTransfer(s => s.status.phase);
+  const retry = useApkTransfer(s => s.retry);
   useEffect(() => {
     if (apk !== 'download') return;
     const timer = setInterval(refreshApk, 650);
@@ -196,25 +225,27 @@ export default function UpdateOverlay() {
     return () => sub.remove();
   }, []);
   if (display === 'background' || (phase === 'ready' && display === 'viewing')) return null;
-  return phase === 'idle' && apk !== 'download' ? null : <TransferDialog />;
+  return phase === 'idle' && apk !== 'download' && !retry ? null : <TransferDialog />;
 }
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
-    backgroundColor: 'rgba(16,24,40,0.38)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(16,28,49,0.36)',
   },
-  card: { width: '100%', maxWidth: 380, borderRadius: 22, padding: 22, gap: 16 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 18, fontWeight: '600' },
-  percent: { color: '#3978D8', fontWeight: '600', fontVariant: ['tabular-nums'] },
+  card: { width: '100%', maxWidth: 380, borderRadius: 22, padding: 18, paddingTop: 21, gap: 16,
+    elevation: 12, shadowColor: '#15213B' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  title: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
+  percent: { fontWeight: '600', fontVariant: ['tabular-nums'] },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  bar: { height: 6, borderRadius: 3, backgroundColor: '#3978D8' },
-  link: { paddingVertical: 10, paddingHorizontal: 4 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  action: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' },
+  bar: { height: 6, borderRadius: 3 },
+  link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  action: { flex: 1, minWidth: 0, minHeight: 46, justifyContent: 'center', paddingHorizontal: 5, borderRadius: 13, overflow: 'hidden' },
   singleAction: { flex: 0, paddingHorizontal: 16 },
   actionLabel: { textAlign: 'center', fontWeight: '600' },
 });

@@ -149,6 +149,34 @@ it('continues offering a later hotfix to the embedded APK of the same version', 
   await androidManifest(embedded).expect(200);
 });
 
+it('finds the latest stable APK across pages independently of web, iOS and OTA releases', async () => {
+  const apk = stable.assets[2];
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json([
+    { ...stable, draft: true },
+    { ...stable, prerelease: true },
+    { ...stable, assets: stable.assets.slice(0, 2) },
+    { ...stable, assets: [{ ...apk, name: 'ticktock-web.zip' }, { ...apk, name: 'ticktock-android-0.apk' }] },
+  ], { headers: { Link: '<next>; rel="next"' } })).mockResolvedValueOnce(Response.json([
+    { ...stable, assets: [{ ...apk, name: 'ticktock-android-3.apk' }] }, stable,
+  ]));
+  await request(app).get('/u/builds/latest.apk').set('Range', 'bytes=1-2')
+    .expect(206).expect('Cache-Control', 'no-store').expect('Content-Range', 'bytes 1-2/3')
+    .expect('Content-Disposition', /ticktock-android-3\.apk/);
+  expect(fetch).toHaveBeenCalledTimes(3);
+
+  // The next request must resolve the channel again, including after a release is withdrawn.
+  await request(app).head('/u/builds/latest.apk').expect(200).expect('Cache-Control', 'no-store')
+    .expect('Content-Disposition', /ticktock-android-2\.apk/).expect('Content-Length', '3');
+  expect(fetch).toHaveBeenLastCalledWith(new URL(gitea + '/files/apk'), expect.objectContaining({ method: 'HEAD' }));
+});
+
+it('does not cache a missing APK or expose an upstream failure', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json([{ ...stable, assets: stable.assets.slice(0, 2) }]));
+  await request(app).get('/u/builds/latest.apk').expect(404).expect('Cache-Control', 'no-store');
+  vi.mocked(fetch).mockRejectedValueOnce(new Error('private upstream error'));
+  await request(app).get('/u/builds/latest.apk').expect(503, { message: '更新发布源暂不可用' });
+});
+
 it('resumes an APK download with the original bytes and validators', async () => {
   const result = await request(app).get('/u/builds/2.apk')
     .set('Range', 'bytes=1-2').set('If-Match', '"apk-v2"')

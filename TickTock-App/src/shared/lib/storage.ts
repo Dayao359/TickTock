@@ -32,8 +32,19 @@ const webStorage = {
 };
 
 const store = secureStore || webStorage;
+// Compatibility for online accounts whose server still returns only title, date and color.
+const annualKey = (owner: string, id: string) =>
+  'ticktock_annual_' + encodeURIComponent(JSON.stringify([owner, id])).replace(/[^a-zA-Z0-9._-]/g, '_');
+export const loadAnnualFallback = (owner: string, id: string) => store.getItemAsync(annualKey(owner, id));
+export const saveAnnualFallback = (owner: string, id: string, value: string | null) =>
+  value === null ? store.deleteItemAsync(annualKey(owner, id)) : store.setItemAsync(annualKey(owner, id), value);
 export const getAppLanguage = () => store.getItemAsync('ticktock_language');
 export const saveAppLanguage = (value: 'zh' | 'en') => store.setItemAsync('ticktock_language', value);
+
+// Updates apply to the installation, independently of the active workspace.
+const UPDATE_REMINDER_KEY = 'ticktock_update_postponed';
+export const getUpdateReminder = () => store.getItemAsync(UPDATE_REMINDER_KEY);
+export const saveUpdateReminder = (value: string) => store.setItemAsync(UPDATE_REMINDER_KEY, value);
 
 const PRIVACY_KEY = 'ticktock_privacy_accepted';
 export const getPrivacyConsent = async () => (await store.getItemAsync(PRIVACY_KEY)) === 'true';
@@ -51,6 +62,12 @@ export const saveStartPage = (page: string) => store.setItemAsync(START_PAGE_KEY
 const TASK_START_KEY = 'ticktock_task_start';
 export const getTaskStart = () => store.getItemAsync(TASK_START_KEY);
 export const saveTaskStart = (filter: string) => store.setItemAsync(TASK_START_KEY, filter);
+
+// SecureStore keys have a limited character set, including when an account only supplies an email.
+const listNameKey = (account: string) =>
+  'ticktock_default_list.' + account.replace(/[^a-zA-Z0-9.-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');
+export const readListName = (account: string) => store.getItemAsync(listNameKey(account));
+export const saveListName = (account: string, name: string) => store.setItemAsync(listNameKey(account), name);
 
 const TOKEN_KEYS = {
   ACCESS: 'user_access_token',

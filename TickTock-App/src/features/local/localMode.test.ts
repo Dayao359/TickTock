@@ -26,6 +26,7 @@ import { changeTimer, readTimer } from './timer';
 import { syncLocal } from './sync';
 import { scopedAccount, persistServer } from '@/shared/config/server';
 import { apiClient } from '@/shared/api/client';
+import { WORK_CALENDARS } from '@/shared/lib/workCalendar';
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => jest.requireActual('crypto').randomUUID(),
@@ -35,7 +36,7 @@ jest.mock('expo-crypto', () => ({
 }));
 jest.mock('./driver', () => ({ openDatabaseAsync: async () => mockDriver }));
 jest.mock('./media', () => ({ savePhoto: jest.fn(), readPhoto: jest.fn() }));
-jest.mock('@/shared/api/client', () => ({ apiClient: { post: jest.fn(), put: jest.fn() } }));
+jest.mock('@/shared/api/client', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 jest.mock('expo-sharing', () => ({
   shareAsync: async (uri: string) => {
     mockSnapshot = mockFiles.get(uri)!;
@@ -257,6 +258,217 @@ test('local groups, repeat tasks, attachments, check-ins, countdown and stats sh
     totalTasks: 2,
     completedTasks: 1,
   });
+});
+describe('local workday schedules', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-02-13T02:00:00Z') });
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const complete = async (id: string) => {
+    await localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: true });
+    return (await tasks()).find(r => r.value?.sourceId === id);
+  };
+
+  test('ordinary overdue tasks stay completed and a fixed weekly task retains its original weekday', async () => {
+    await localRequest(profile.id, 'POST', '/tasks', { title: '普通任务', date: '2026-01-05' });
+    const ordinary = (await tasks())[0].id;
+    expect(await complete(ordinary)).toBeUndefined();
+    expect((await tasks())[0].value).toMatchObject({ completed: true, date: '2026-01-05' });
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '固定每周一', date: '2026-01-05', repeat: 'WEEKLY', scheduleZone: 'Asia/Shanghai',
+    });
+    const monday = (await tasks())[0].id;
+    expect((await complete(monday))?.value).toMatchObject({ completed: false, date: '2026-02-16' });
+    expect(await tasks()).toHaveLength(3);
+  });
+
+  test('workdays retain the local clock, skip the break and never replay a missed advance reminder', async () => {
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '日报', repeat: 'WEEKDAY', date: '2026-02-13', scheduleZone: 'Asia/Shanghai',
+      reminder: '2026-02-12T01:00:00.000Z', legalWorkday: true,
+    });
+    const first = (await tasks())[0];
+    const saturday = await complete(first.id);
+    expect(saturday?.value).toMatchObject({
+      date: '2026-02-14', legalWorkday: true, reminder: '2026-02-13T01:00:00.000Z', reminderFired: true,
+    });
+    await localRequest(profile.id, 'GET', '/tasks');
+    expect(await records(await database(), profile.id, 'notifications')).toHaveLength(0);
+    expect((await complete(saturday!.id))?.value).toMatchObject({
+      date: '2026-02-24', reminder: '2026-02-23T01:00:00.000Z', reminderFired: false,
+    });
+    const regular = await task('周一到周五');
+    await localRequest(profile.id, 'PUT', '/tasks/' + regular, { repeat: 'WEEKDAY', date: '2026-02-13' });
+    expect((await complete(regular))?.value).toMatchObject({
+      date: '2026-02-16', legalWorkday: false, restPolicy: 'none', repeatMonth: null,
+    });
+  });
+
+  test('a weekly rule with a legacy zero mask keeps Monday after a Thursday shift', async () => {
+    const first = await task('例会');
+    await localRequest(profile.id, 'PUT', '/tasks/' + first, {
+      date: '2026-09-28', repeat: 'WEEKLY', restPolicy: 'next',
+    });
+    const next = await complete(first);
+    expect(next?.value).toMatchObject({ date: '2026-10-08', repeatDays: 2, restPolicy: 'next' });
+    expect((await complete(next!.id))?.value).toMatchObject({ date: '2026-10-12', repeatDays: 2 });
+    await complete(first);
+    expect(await tasks()).toHaveLength(3);
+  });
+
+  test('a monthly rule keeps its nominal day after moving to a makeup Saturday', async () => {
+    jest.setSystemTime(new Date('2026-01-16T09:00:00Z'));
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '对账', date: '2026-01-16', repeat: 'MONTHLY', restPolicy: 'previous',
+    });
+    const next = await complete((await tasks())[0].id);
+    expect(next?.value).toMatchObject({ date: '2026-02-14', repeatAnchor: 16, restPolicy: 'previous' });
+    expect((await complete(next!.id))?.value).toMatchObject({ date: '2026-03-16', repeatAnchor: 16 });
+  });
+
+  test('a backup retains October even when a yearly task is brought forward into September', async () => {
+    jest.setSystemTime(new Date('2024-10-01T09:00:00Z'));
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '归档', date: '2024-10-01', repeat: 'YEARLY', restPolicy: 'previous',
+    });
+    const next = await complete((await tasks())[0].id);
+    const rule = { repeatMonth: 10, repeatAnchor: 1, restPolicy: 'previous' };
+    expect(next?.value).toMatchObject({ ...rule, date: '2025-09-30' });
+    await exportBackup(profile);
+    const snapshot = backupSchema.parse(JSON.parse(mockSnapshot));
+    const other = { ...profile, id: randomUUID() };
+    await importBackup({ ...snapshot, profile: other });
+    profile = await enterProfile(other.id);
+    expect((await complete(next!.id))?.value).toMatchObject({ ...rule, date: '2026-09-30' });
+  });
+
+  test('a weekend-only skip rule cannot create an invalid task outside published calendars', async () => {
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '周末补班', date: '2090-01-01', repeat: 'WEEKLY', repeatDays: 65, restPolicy: 'skip',
+    });
+    expect(await complete((await tasks())[0].id)).toBeUndefined();
+    expect((await tasks())[0].value?.completed).toBe(true);
+  });
+
+  test('unsupported servers cannot mark a schedule as synced, and a retry preserves its fields', async () => {
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '日报', date: '2026-02-13', repeat: 'WEEKDAY', legalWorkday: true,
+    });
+    const post = jest.mocked(apiClient.post).mockReset().mockResolvedValue({ data: { status: 'saved' } });
+    const upload = () => syncLocal(profile.id, 'a@test', 'account', async () => 'cloud',
+      () => undefined, async () => 'cancel');
+    jest.mocked(apiClient.get).mockResolvedValueOnce({});
+    await expect(upload()).rejects.toThrow('账号服务暂不支持');
+    expect(post).not.toHaveBeenCalled();
+    jest.mocked(apiClient.get).mockResolvedValueOnce({ calendars: WORK_CALENDARS });
+    expect(await upload()).toBe(1);
+    expect(post).toHaveBeenCalledWith('/local-sync/record', expect.objectContaining({
+      value: expect.objectContaining({ legalWorkday: true }),
+    }));
+    expect(await upload()).toBe(0);
+  });
+});
+describe('completion-based local schedules', () => {
+  const completedAt = '2026-02-13T16:05:00.000Z'; // Feb 14 in Shanghai
+  const create = async (extra = {}) => {
+    await localRequest(profile.id, 'POST', '/tasks', {
+      title: '更换滤芯', date: '2026-03-01', repeat: 'COMPLETION', scheduleZone: 'Asia/Shanghai', ...extra,
+    });
+    return (await tasks())[0].id;
+  };
+  const check = (id: string, instant = completedAt) =>
+    localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: true, completedAt: instant });
+  const undo = (id: string) => localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: false, completedAt: null });
+  const childOf = async (id: string) => (await tasks()).find(r => r.value?.sourceId === id)!;
+
+  test('an early, offline completion uses the tap in the schedule zone, not the due date or the sync day', async () => {
+    const groupId = randomUUID();
+    const inherited = {
+      repeatInterval: 1, repeatUnit: 'day', restPolicy: 'next', groupId, tags: ['家务'],
+      priority: 'HIGH', content: '查看指示灯', attachments: ['tt-image:' + 'd'.repeat(64)],
+    };
+    const id = await create({ ...inherited, reminder: '2026-02-28T01:00:00.000Z',
+      subtasks: [{ id: 'part', title: '购买滤芯', completed: true }] });
+    await Promise.all([check(id), check(id, '2026-03-02T11:30:00Z')]);
+    const rows = await tasks();
+    expect(rows).toHaveLength(2);
+    expect(rows.find(r => r.id === id)?.value).toMatchObject({ completed: true, completedAt });
+    expect((await childOf(id)).value).toMatchObject({
+      ...inherited, date: '2026-02-24', completed: false, completedAt: null, repeatPristine: true,
+      reminder: '2026-02-23T01:00:00.000Z', subtasks: [{ id: 'part', title: '购买滤芯', completed: false }],
+    });
+  });
+
+  test('an overdue task and a task without a due date use seven days by default', async () => {
+    for (const date of ['2026-01-01', '']) {
+      const id = await create({ date });
+      await check(id);
+      expect((await childOf(id)).value).toMatchObject({ date: '2026-02-21', repeatUnit: 'day', repeatInterval: 7 });
+    }
+  });
+
+  test('undo withdraws only an untouched occurrence, with a stable identity on recheck', async () => {
+    const id = await create({ repeatInterval: 2, repeatUnit: 'week' });
+    await check(id);
+    const child = await childOf(id);
+    expect((await undo(id)).data).toMatchObject({ completed: false, completedAt: null, repeatUndo: 'removed' });
+    expect((await tasks()).find(r => r.id === child.id)?.value).toBeNull();
+    const later = '2026-03-05T08:00:00.000Z';
+    await check(id, later);
+    expect(await childOf(id)).toMatchObject({ id: child.id, value: { date: '2026-03-19' } });
+    expect(await tasks()).toHaveLength(2);
+    await exportBackup(profile);
+    const snapshot = backupSchema.parse(JSON.parse(mockSnapshot));
+    const other = { ...profile, id: randomUUID() };
+    await importBackup({ ...snapshot, profile: other });
+    profile = await enterProfile(other.id);
+    expect((await tasks()).find(r => r.id === id)?.value).toMatchObject({ completedAt: later });
+    expect((await childOf(id)).value).toMatchObject({ repeatInterval: 2, repeatUnit: 'week', repeatPristine: true });
+    expect((await undo(id)).data).toMatchObject({ repeatUndo: 'removed' });
+  });
+
+  test.each(['edited', 'finished', 'focused', 'timer'])('undo preserves a successor that was %s', async (action) => {
+    const id = await create();
+    await check(id);
+    const child = await childOf(id);
+    if (action === 'edited') await localRequest(profile.id, 'PUT', '/tasks/' + child.id, { title: '改名' });
+    if (action === 'finished') await check(child.id);
+    if (action === 'focused') await localRequest(profile.id, 'POST', '/focus-sessions', {
+      taskId: child.id, duration: 30, startedAt: completedAt, completed: true,
+    });
+    if (action === 'timer') await changeTimer(profile.id, 'start', 30, child.id);
+    expect((await undo(id)).data).toMatchObject({ repeatUndo: 'preserved' });
+    await check(id, '2026-03-02T08:00:00Z');
+    const related = (await tasks()).filter(r => r.value?.sourceId === id);
+    expect(related.map(r => r.id)).toEqual([child.id]);
+    if (action === 'edited') expect(related[0].value?.title).toBe('改名');
+  });
+
+  test('a missing next date carries an explicit status without creating a broken successor', async () => {
+    const id = await create({ repeatUnit: 'week', repeatInterval: 1, restPolicy: 'skip' });
+    expect((await check(id, '2090-01-07T08:00:00Z')).data).toMatchObject({ completed: true, repeatUnavailable: true });
+    expect(await tasks()).toHaveLength(1);
+  });
+
+  test.each([['day', 366], ['week', 53], ['month', 25], ['year', 11]])('rejects out-of-range %s intervals', async (repeatUnit, repeatInterval) => {
+    await expect(create({ repeatUnit, repeatInterval })).rejects.toThrow();
+    expect(await tasks()).toHaveLength(0);
+  });
+});
+test('countdown backup keeps lunar dates and an optional birth year, and switching to one-off clears it', async () => {
+  const annual = { kind: 'birthday', lunar: true, year: null, month: 8, day: 15 };
+  const { data } = await localRequest(profile.id, 'POST', '/countdown-events', {
+    title: '生日', targetDate: '2026-09-25', color: '#dc506e', annual,
+  });
+  await exportBackup(profile);
+  mockFiles.set('picked', mockSnapshot);
+  const snapshot = (await pickBackup())!;
+  const other = { ...snapshot, profile: { ...snapshot.profile, id: randomUUID() } };
+  await importBackup(other);
+  expect((await records(await database(), other.profile.id, 'countdown-events'))[0].value).toMatchObject({ annual });
+  await localRequest(profile.id, 'PUT', '/countdown-events/' + (data as { id: string }).id, { annual: null });
+  expect((await records(await database(), profile.id, 'countdown-events'))[0].value).toMatchObject({ annual: null });
 });
 test('task focus totals include earlier sessions and exclude other tasks', async () => {
   const first = await task('周报');

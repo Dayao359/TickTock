@@ -17,10 +17,12 @@ import { quadrantKeyForPriority, withQuadrantTag } from '@/shared/lib/matrixUtil
 import type { Priority, Task, TaskGroup } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
+import { groupIdFor } from '../taskViews';
+import { assertScheduleSupported } from '../api/workCalendar';
 
 export type TaskInput =
   | { kind: 'createList' }
-  | { kind: 'createTask'; groupId?: string }
+  | { kind: 'createTask'; groupId?: string; onCreated?: (task: Task) => void }
   | { kind: 'renameList'; group: TaskGroup }
   | { kind: 'renameTask'; task: Task };
 
@@ -195,17 +197,19 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
         case 'renameTask': if (!await store.renameTask(action.task.id, title)) throw Error(); break;
         case 'createList': if (!await store.addGroup(title)) throw Error(); break;
         case 'createTask': {
-          const task = await store.addTask(title, details ? details.groupId : action.groupId, details?.details ?? {
+          if (details) await assertScheduleSupported(details.details);
+          const task = await store.addTask(title, details ? details.groupId : groupIdFor(action.groupId), details?.details ?? {
             date, priority, content: '', attachments: [], tags: withQuadrantTag([], quadrantKeyForPriority(priority)),
           });
           if (!task) throw Error();
+          action.onCreated?.(task);
           break;
         }
       }
-    } catch {
+    } catch (cause) {
       locked.current = false;
       setBusy(false);
-      setError(tr("保存失败，请重试"));
+      setError(action.kind==='createTask' && cause instanceof Error && cause.message ? cause.message : tr("保存失败，请重试"));
       return;
     }
     locked.current = false;
@@ -256,7 +260,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
             </View>
             {isTask && <Text style={{ color: muted, marginBottom: 4 }}>{nameLabel}</Text>}
             <TextInput selectTextOnFocus={renaming} editable={visible && !busy} value={name} onChangeText={setName}
-              maxLength={action.kind === 'renameValue' ? action.maxLength : undefined}
+              maxLength={action.kind === 'renameValue' ? action.maxLength : list ? 50 : undefined}
               placeholder={nameLabel} accessibilityLabel={nameLabel} placeholderTextColor={muted}
               returnKeyType="done" submitBehavior="submit" onSubmitEditing={() => void save()}
               style={{ color: ink, backgroundColor: field, paddingHorizontal: 13, minHeight: 46, borderWidth: 1,
@@ -300,7 +304,11 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
       {editorOrigin && <EditorExpansion active={expanded} origin={editorOrigin} window={editorWindow} background={dark ? '#111827' : '#EEF3FC'}>
         <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: dark ? '#111827' : '#EEF3FC' }}>
           <TaskEditor id="new" creationInput={creationInput} backLabel={tr("返回今日")} onBack={closeEditor}
-            onCreated={() => { setExpanded(false); close(); }} draft={{ title: name, date, priority, change: values => {
+            onCreated={task => {
+              if (action.kind === 'createTask') action.onCreated?.(task);
+              setExpanded(false);
+              close();
+            }} draft={{ title: name, date, priority, change: values => {
               if (values.title !== undefined) setName(values.title);
               if (values.date !== undefined) setDate(values.date);
               if (values.priority !== undefined) setPriority(values.priority);

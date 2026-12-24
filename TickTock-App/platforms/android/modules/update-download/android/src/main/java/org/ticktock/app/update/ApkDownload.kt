@@ -37,7 +37,8 @@ internal class ApkDownload(private val context: Context) {
       .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
       .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, target.name)
     val id = manager.enqueue(request)
-    prefs.edit().putLong("id", id).putInt("build", build).putBoolean("installOffered", false).commit()
+    prefs.edit().putLong("id", id).putInt("build", build)
+      .putBoolean("installOffered", false).remove("invalid").commit()
   }
 
   @Synchronized fun cancel(): Boolean {
@@ -52,17 +53,20 @@ internal class ApkDownload(private val context: Context) {
   @Synchronized fun status(): Map<String, Any> {
     val id = prefs.getLong("id", -1)
     if (id < 0) return mapOf("phase" to "idle")
-    if (prefs.getInt("build", 0) <= installed()) {
+    val build = prefs.getInt("build", 0)
+    if (build <= installed()) {
       manager.remove(id)
       prefs.edit().clear().apply()
       return mapOf("phase" to "idle")
     }
+    val failed = mapOf("phase" to "failed", "build" to build)
+    if (prefs.getBoolean("invalid", false)) return failed
     manager.query(DownloadManager.Query().setFilterById(id)).use { row ->
-      if (row == null || !row.moveToFirst()) return mapOf("phase" to "failed")
+      if (row == null || !row.moveToFirst()) return failed
       fun value(column: String) = row.getLong(row.getColumnIndexOrThrow(column))
       val systemStatus = value(DownloadManager.COLUMN_STATUS).toInt()
       val phase = when (systemStatus) {
-        DownloadManager.STATUS_SUCCESSFUL -> "ready"
+        DownloadManager.STATUS_SUCCESSFUL -> if (file(build).isFile) "ready" else "failed"
         DownloadManager.STATUS_FAILED -> "failed"
         else -> "download"
       }
@@ -73,7 +77,8 @@ internal class ApkDownload(private val context: Context) {
           else -> "retry"
         }
       } else ""
-      return mapOf("phase" to phase, "waiting" to waiting, "pendingInstall" to !prefs.getBoolean("installOffered", false), "bytes" to value(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR),
+      return mapOf("phase" to phase, "build" to build, "waiting" to waiting,
+        "pendingInstall" to !prefs.getBoolean("installOffered", false), "bytes" to value(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR),
         "total" to value(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
     }
   }
@@ -85,13 +90,20 @@ internal class ApkDownload(private val context: Context) {
     val info = packageManager.getPackageArchiveInfo(file(build).path, PackageManager.GET_SIGNATURES)
     val local = packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
     require(info != null && info.packageName == context.packageName && info.versionCode == build &&
-      !info.signatures.isNullOrEmpty() && info.signatures!!.toSet() == local.signatures?.toSet()) { "安装包与当前应用不匹配" }
+      !info.signatures.isNullOrEmpty() && info.signatures!!.toSet() == local.signatures?.toSet()) {
+      // A successful DownloadManager job may still contain an unusable file. A retry must fetch it again.
+      prefs.edit().putBoolean("invalid", true).apply()
+      "安装包与当前应用不匹配"
+    }
     if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
       activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
       prefs.edit().putBoolean("installOffered", true).apply()
       return false
     }
-    val uri = manager.getUriForDownloadedFile(prefs.getLong("id", -1)) ?: error("安装包不可用")
+    val uri = manager.getUriForDownloadedFile(prefs.getLong("id", -1)) ?: run {
+      prefs.edit().putBoolean("invalid", true).apply()
+      error("安装包不可用")
+    }
     activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     prefs.edit().putBoolean("installOffered", true).apply()

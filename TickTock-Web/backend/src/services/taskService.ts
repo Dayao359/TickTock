@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../prisma';
 import { AppError } from '../utils/AppError';
 import { checkOwnership } from '../utils/ownership';
-import { generateRepeatTasks } from '../utils/repeatTasks';
+import { generateRepeatTasks, undoCompletionRepeat } from '../utils/repeatTasks';
 import { logOperation } from '../utils/operationLog';
+import { completedAtSchema, repeatMonthSchema, repeatRuleSchema, repeatUnitSchema, restPolicySchema, validInterval } from '../validators/task';
 
 type ExportFormat = 'json' | 'csv';
 
@@ -132,7 +134,9 @@ export class TaskService {
         date,
         priority: priority || 'NONE',
         repeat: repeat || 'NONE',
+        repeatInterval: data.repeatInterval, repeatUnit: data.repeatUnit,
         repeatDays: data.repeatDays, repeatAnchor: data.repeatAnchor, scheduleZone: data.scheduleZone,
+        repeatMonth: data.repeatMonth, legalWorkday: data.legalWorkday, restPolicy: data.restPolicy,
         reminder: reminder || null,
         tags: tags ? JSON.stringify(tags) : null,
         subtasks: subtasks ? JSON.stringify(subtasks) : null,
@@ -150,6 +154,12 @@ export class TaskService {
    */
   static async updateTask(userId: string, taskId: string, data: any) {
     const existingTask = await checkOwnership(prisma.task, taskId, userId, 'Task');
+    if ((data.repeatInterval !== undefined || data.repeatUnit !== undefined) && !validInterval({
+      repeatUnit: data.repeatUnit ?? existingTask.repeatUnit,
+      repeatInterval: data.repeatInterval ?? existingTask.repeatInterval,
+    })) {
+      throw new AppError(400, '重复间隔超出所选单位的范围', 'VALIDATION_ERROR');
+    }
 
     const {
       title,
@@ -169,7 +179,11 @@ export class TaskService {
 
     if (groupId) await checkOwnership(prisma.taskGroup, groupId, userId, 'Group');
     const dataToUpdate: any = {
+      repeatInterval: data.repeatInterval, repeatUnit: data.repeatUnit,
+      completedAt: completed === false ? null : undefined,
+      repeatPristine: Object.keys(data).some(k => k !== 'reminderFired') ? false : undefined,
       repeatDays: data.repeatDays, repeatAnchor: data.repeatAnchor, scheduleZone: data.scheduleZone,
+      repeatMonth: data.repeatMonth, legalWorkday: data.legalWorkday, restPolicy: data.restPolicy,
       title,
       content,
       date,
@@ -195,12 +209,26 @@ export class TaskService {
     }
 
     const update = { where: { id: taskId }, data: dataToUpdate };
-    if (completed !== true) return prisma.task.update(update);
+    const undo = completed === false && existingTask.completed && existingTask.repeat === 'COMPLETION'
+      && !existingTask.deleted && deleted !== true;
+    if (completed !== true && !undo) return prisma.task.update(update);
+    const instant = data.completedAt ? new Date(data.completedAt) : new Date();
     return prisma.$transaction(async tx => {
-      const task = await tx.task.update(update);
-      if (!task.deleted && task.repeat !== 'NONE') await generateRepeatTasks(userId, taskId, tx);
+      let task = await tx.task.update(update);
+      if (undo) {
+        const repeatUndo = await undoCompletionRepeat(tx, userId, taskId);
+        return repeatUndo ? { ...task, repeatUndo } : task;
+      }
+      // The first update locks the task. A retried completion must retain its original instant.
+      if (!task.completedAt) {
+        task = await tx.task.update({ where: { id: taskId }, data: { completedAt: instant } });
+      }
+      if (!task.deleted && task.repeat !== 'NONE') {
+        const feedback = await generateRepeatTasks(userId, taskId, tx);
+        if (feedback) return { ...task, ...feedback };
+      }
       return task;
-    });
+    }, { isolationLevel: 'Serializable' });
   }
 
   /**
@@ -307,6 +335,7 @@ export class TaskService {
       priority: t.priority,
       repeat: t.repeat,
       repeatDays: t.repeatDays, repeatAnchor: t.repeatAnchor, scheduleZone: t.scheduleZone,
+      repeatMonth: t.repeatMonth, legalWorkday: t.legalWorkday, restPolicy: t.restPolicy,
       reminder: t.reminder || '',
       tags: t.tags ? JSON.parse(t.tags) : [],
       subtasks: t.subtasks ? JSON.parse(t.subtasks) : [],
@@ -316,6 +345,9 @@ export class TaskService {
       pinned: t.pinned,
       deleted: t.deleted,
       createdAt: t.createdAt.toISOString(),
+      id: t.id, sourceId: t.sourceId,
+      repeatUnit: t.repeatUnit, repeatInterval: t.repeatInterval, repeatPristine: t.repeatPristine,
+      completedAt: t.completedAt?.toISOString() ?? null,
     }));
 
     if (format === 'json') {
@@ -333,6 +365,7 @@ export class TaskService {
       'priority',
       'repeat',
       'repeatDays', 'repeatAnchor', 'scheduleZone',
+      'repeatMonth', 'legalWorkday', 'restPolicy',
       'reminder',
       'tags',
       'subtasks',
@@ -342,6 +375,7 @@ export class TaskService {
       'pinned',
       'deleted',
       'createdAt',
+      'id', 'sourceId', 'repeatUnit', 'repeatInterval', 'repeatPristine', 'completedAt',
     ];
     const rows = items.map((row) =>
       [
@@ -351,6 +385,7 @@ export class TaskService {
         row.priority,
         row.repeat,
         row.repeatDays, row.repeatAnchor, row.scheduleZone,
+        row.repeatMonth, row.legalWorkday, row.restPolicy,
         row.reminder,
         JSON.stringify(row.tags),
         JSON.stringify(row.subtasks),
@@ -360,6 +395,7 @@ export class TaskService {
         row.pinned,
         row.deleted,
         row.createdAt,
+        row.id, row.sourceId, row.repeatUnit, row.repeatInterval, row.repeatPristine, row.completedAt,
       ]
         .map(escapeCsv)
         .join(','),
@@ -413,10 +449,28 @@ export class TaskService {
     }
 
     const createData: any[] = [];
-    for (const row of rows.slice(0, 1000)) {
+    // Only restore links within this file. Never bind a supplied id to a live task.
+    const items = rows.slice(0, 1000).filter(row => String(row?.title || '').trim());
+    const ids = new Map<string, string>();
+    for (const row of items) {
+      if (!row.id || typeof row.id !== 'string') continue;
+      if (ids.has(row.id)) throw new AppError(400, '导入内容中有重复的任务编号', 'BAD_REQUEST');
+      ids.set(row.id, randomUUID());
+    }
+    for (const row of items) {
       const title = String(row.title || '').trim();
-      if (!title) continue;
-
+      const repeat = repeatRuleSchema.safeParse(String(row.repeat || '').toUpperCase()).data ?? 'NONE';
+      const completed = String(row.completed).toLowerCase() === 'true';
+      const deleted = String(row.deleted).toLowerCase() === 'true';
+      const completedAt = completed ? completedAtSchema.safeParse(row.completedAt).data ?? null : null;
+      const repeatUnit = repeatUnitSchema.safeParse(row.repeatUnit || 'day').data;
+      const repeatInterval = row.repeatInterval == null || row.repeatInterval === '' ? 7
+        : format === 'csv' ? Number(row.repeatInterval) : row.repeatInterval;
+      const valid = repeatUnit && validInterval({ repeatUnit, repeatInterval });
+      if (repeat === 'COMPLETION' && (!valid || (completed && row.completedAt && !completedAt))) {
+        throw new AppError(400, '请检查完成后重复的间隔、单位和完成时间', 'BAD_REQUEST');
+      }
+      const sourceId = row.sourceId !== row.id ? ids.get(row.sourceId) ?? null : null;
       const groupId = row.groupId && groupIds.has(String(row.groupId)) ? String(row.groupId) : null;
       const tags = safeJsonArray(row.tags);
       let subtasks: any[] = [];
@@ -428,6 +482,8 @@ export class TaskService {
       }
 
       createData.push({
+        id: ids.get(row.id) ?? randomUUID(),
+        sourceId,
         userId,
         title: title.slice(0, 200),
         content: row.content ? String(row.content).slice(0, 10000) : null,
@@ -435,19 +491,23 @@ export class TaskService {
         priority: ['HIGH', 'MEDIUM', 'LOW', 'NONE'].includes(String(row.priority || '').toUpperCase())
           ? String(row.priority).toUpperCase()
           : 'NONE',
-        repeat: ['NONE', 'DAILY', 'WEEKDAY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(String(row.repeat || '').toUpperCase())
-          ? String(row.repeat).toUpperCase()
-          : 'NONE',
+        repeat, completedAt,
+        repeatUnit: valid ? repeatUnit : 'day',
+        repeatInterval: valid ? repeatInterval : 7,
+        repeatPristine: !!sourceId && repeat === 'COMPLETION' && !completed && !deleted && String(row.repeatPristine) === 'true',
         repeatDays: Math.min(127, Math.max(0, Math.trunc(Number(row.repeatDays) || 0))),
         repeatAnchor: Math.min(31, Math.max(0, Math.trunc(Number(row.repeatAnchor) || 0))) || null,
+        repeatMonth: repeatMonthSchema.safeParse(format === 'csv' ? Number(row.repeatMonth) : row.repeatMonth).data ?? null,
+        legalWorkday: format === 'csv' ? row.legalWorkday?.toLowerCase() === 'true' : row.legalWorkday === true,
+        restPolicy: restPolicySchema.safeParse(row.restPolicy).data ?? 'none',
         scheduleZone: isTimeZone(row.scheduleZone) ? row.scheduleZone : null,
         reminder: row.reminder ? String(row.reminder) : null,
         tags: tags.length ? JSON.stringify(tags) : null,
         subtasks: subtasks.length ? JSON.stringify(subtasks) : null,
         groupId,
-        completed: String(row.completed).toLowerCase() === 'true',
+        completed,
         pinned: String(row.pinned).toLowerCase() === 'true',
-        deleted: String(row.deleted).toLowerCase() === 'true',
+        deleted,
       });
     }
 

@@ -62,6 +62,21 @@ it('completes from the desktop using the original local profile and an idempoten
   expect(finish).toHaveBeenCalledWith('local:profile1','t1',true);
 });
 
+it('uses the widget tap time and original day even if the JS job starts after midnight', async () => {
+  const completedAt = '2026-12-10T15:59:59.995Z';
+  const event = { id: 't1', completedMillis: Date.parse(completedAt), completedDay: '2026-12-10' };
+  const original = { ...task, date: event.completedDay, repeat: 'completion' };
+  const update = { completed: true, completedAt };
+  request.mockResolvedValueOnce({ data: [original] }).mockResolvedValueOnce({ success: true });
+  await completeWidgetTask({ ...event, owner: 'local:profile1' });
+  expect(request).toHaveBeenCalledWith('profile1', 'PUT', '/tasks/t1', update);
+  state.mockReturnValue({ ...active, localId: null, isAuthenticated: true });
+  (fetchPagedData as jest.Mock).mockResolvedValueOnce([original]);
+  (tasksApi.update as jest.Mock).mockResolvedValueOnce({ success: true });
+  await completeWidgetTask({ ...event, owner: remoteOwner });
+  expect(tasksApi.update).toHaveBeenCalledWith('t1', update);
+});
+
 it('removes a stale widget entry without completing a task rescheduled on another device', async () => {
   state.mockReturnValue({...active,localId:null,isAuthenticated:true});
   (fetchPagedData as jest.Mock).mockResolvedValue([{...task,date:'2026-12-12'}]);

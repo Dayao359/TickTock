@@ -178,7 +178,12 @@ router.post(
    *               content: { type: string, maxLength: 10000, nullable: true }
    *               date: { type: string, description: "YYYY-MM-DD", nullable: true }
    *               priority: { type: string, enum: [HIGH, MEDIUM, LOW, NONE] }
-   *               repeat: { type: string, enum: [NONE, DAILY, WEEKDAY, WEEKLY, MONTHLY, YEARLY] }
+   *               repeat: { type: string, enum: [NONE, DAILY, WEEKDAY, WEEKLY, MONTHLY, YEARLY, COMPLETION] }
+   *               repeatInterval: { type: integer, minimum: 1, maximum: 365, default: 7 }
+   *               repeatUnit: { type: string, enum: [day, week, month, year], default: day }
+   *               repeatMonth: { type: integer, minimum: 1, maximum: 12, nullable: true }
+   *               legalWorkday: { type: boolean, default: false }
+   *               restPolicy: { type: string, enum: [none, previous, next, skip], default: none }
    *               reminder: { type: string, nullable: true }
    *               tags: { type: array, items: { type: string }, nullable: true }
    *               subtasks: { type: array, items: {}, nullable: true }
@@ -221,9 +226,15 @@ router.put(
    *               date: { type: string, description: "YYYY-MM-DD", nullable: true }
    *               priority: { type: string, enum: [HIGH, MEDIUM, LOW, NONE] }
    *               completed: { type: boolean }
+   *               completedAt: { type: string, format: date-time, nullable: true }
    *               deleted: { type: boolean }
    *               pinned: { type: boolean }
-   *               repeat: { type: string, enum: [NONE, DAILY, WEEKDAY, WEEKLY, MONTHLY, YEARLY] }
+   *               repeat: { type: string, enum: [NONE, DAILY, WEEKDAY, WEEKLY, MONTHLY, YEARLY, COMPLETION] }
+   *               repeatInterval: { type: integer, minimum: 1, maximum: 365 }
+   *               repeatUnit: { type: string, enum: [day, week, month, year] }
+   *               repeatMonth: { type: integer, minimum: 1, maximum: 12, nullable: true }
+   *               legalWorkday: { type: boolean }
+   *               restPolicy: { type: string, enum: [none, previous, next, skip] }
    *               reminder: { type: string, nullable: true }
    *               reminderFired: { type: boolean }
    *               tags: { type: array, items: { type: string }, nullable: true }

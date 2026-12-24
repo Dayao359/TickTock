@@ -32,7 +32,14 @@ function table(rows: Map<string, Row>) {
     },
   };
 }
-const mockTx = { task: table(tasks), taskGroup: table(groups), localSyncReceipt: table(receipts) };
+const empty = { findMany: async () => [] };
+const mockTx = {
+  task: { ...table(tasks), findMany: async () => [...tasks.values()].map(t => ({ ...t, createdAt: new Date(String(t.createdAt)) })) },
+  taskGroup: { ...table(groups), findMany: async () => [...groups.values()] },
+  localSyncReceipt: table(receipts),
+  focusSession: empty, countdownEvent: empty, habitCard: empty, appNotification: empty,
+  user: { findUniqueOrThrow: async () => ({ name: 'Alice', avatar: null }) },
+};
 vi.mock('../src/prisma', () => ({
   prisma: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
@@ -68,6 +75,74 @@ beforeEach(() => {
   receipts.clear();
   images.clear();
 });
+test('sync preserves an adjusted schedule through old clients and account backup round trips', async () => {
+  const fields = { legalWorkday: true, restPolicy: 'previous', repeatMonth: 1 };
+  const value = { title: '年报', date: '2026-12-31', repeat: 'YEARLY', repeatAnchor: 1,
+    createdAt: new Date().toISOString(), sourceId: null, groupId: null, deletedAt: null, subtasks: [] };
+  const item = { ...create(), kind: 'tasks', value: { ...value, ...fields } };
+  const id = cloudKey('alice', item.profile, 'tasks', item.id);
+  await request(app).post('/record').send(item).expect(200);
+  expect(tasks.get(id)).toMatchObject(fields);
+  const oldEdit = { ...item, revision: randomUUID(), previous: item.revision, value: { ...value, title: '新年报' } };
+  await request(app).post('/record').send(oldEdit).expect(200);
+  expect(tasks.get(id)).toMatchObject({ title: '新年报', ...fields });
+
+  const snapshot = (await request(app).get('/backup').expect(200)).body.data;
+  expect(snapshot.records[0].value).toMatchObject(fields);
+  tasks.clear();
+  const { stamp } = (await request(app).get('/backup').expect(200)).body.data;
+  await request(app).post('/backup').send({ ...snapshot, stamp, requestId: randomUUID() }).expect(200);
+  expect([...tasks.values()][0]).toMatchObject({ repeatAnchor: 1, ...fields });
+});
+
+test('new default fields do not invalidate old receipts, while changed preferences still cause a conflict', async () => {
+  const value = { title: '旧任务', date: '2026-10-09', repeat: 'WEEKDAY',
+    createdAt: new Date().toISOString(), sourceId: null, groupId: null, deletedAt: null, subtasks: [] };
+  const item = { ...create(), kind: 'tasks', value };
+  const id = cloudKey('alice', item.profile, 'tasks', item.id);
+  await request(app).post('/record').send(item).expect(200);
+  expect(tasks.get(id)).toMatchObject({ legalWorkday: false, restPolicy: 'none', repeatMonth: null });
+  const legacy = { ...tasks.get(id) };
+  for (const field of ['legalWorkday', 'restPolicy', 'repeatMonth', 'repeatDays', 'repeatAnchor', 'scheduleZone',
+    'repeatUnit', 'repeatInterval', 'completedAt', 'repeatPristine', 'repeatChildId'])
+    delete legacy[field];
+  expect(receipts.get(id)?.digest).toBe(createHash('sha256').update(JSON.stringify(legacy)).digest('hex'));
+  tasks.set(id, { ...tasks.get(id), legalWorkday: true });
+  const update = { ...item, previous: item.revision, revision: randomUUID() };
+  expect((await request(app).post('/record').send(update)).body.data.status).toBe('conflict');
+});
+
+test('offline completion and its child use stable cloud ids and survive account backup restore', async () => {
+  const profile = '151e1c12-cafa-4c42-8287-24ea7fe1cc1f';
+  const source = 'fe034f29-7497-4be3-a5d6-5278f96aedc3';
+  const child = 'efed0bf5-0ec3-8d6b-819a-f94605509a46';
+  const schedule = { repeat: 'COMPLETION', repeatUnit: 'month', repeatInterval: 2, restPolicy: 'next' };
+  const common = { title: '换滤芯', createdAt: '2026-12-01T00:00:00.000Z', groupId: null, deletedAt: null, subtasks: [], ...schedule };
+  const completedAt = '2026-12-21T16:15:00.000Z';
+  const parent = { ...create(), kind: 'tasks', profile, id: source, value: {
+    ...common, date: '2026-12-18', sourceId: null, completed: true, completedAt,
+  } };
+  await request(app).post('/record').send({ ...parent, value: { ...parent.value, completedAt: 'invalid' } }).expect(400);
+  await request(app).post('/record').send(parent).expect(200);
+  const sourceId = cloudKey('alice', profile, 'tasks', source);
+  const childId = cloudKey('alice', profile, 'tasks', child);
+  expect(tasks.get(sourceId)).toMatchObject({ ...schedule, completedAt: new Date(completedAt), repeatChildId: childId });
+  const next = { ...create(), kind: 'tasks', profile, id: child, value: {
+    ...common, date: '2027-02-22', sourceId: source, completed: false, completedAt: null, repeatPristine: true,
+  } };
+  for (let i = 0; i < 2; i++) await request(app).post('/record').send(next).expect(200);
+  expect(tasks.size).toBe(2);
+  expect(tasks.get(childId)).toMatchObject({ ...schedule, sourceId, repeatPristine: true });
+  const snapshot = (await request(app).get('/backup').expect(200)).body.data;
+  expect(snapshot.records[0].value).toMatchObject({ ...schedule, completedAt });
+  tasks.clear();
+  const { stamp } = (await request(app).get('/backup').expect(200)).body.data;
+  await request(app).post('/backup').send({ ...snapshot, stamp, requestId: randomUUID() }).expect(200);
+  const [restoredParent, restoredChild] = [...tasks.values()];
+  expect(restoredParent).toMatchObject({ ...schedule, completedAt: new Date(completedAt) });
+  expect(restoredChild).toMatchObject({ ...schedule, sourceId: restoredParent.id, repeatPristine: true });
+});
+
 test('a lost response can be retried without duplicating a cloud record; target is bound to signed-in account', async () => {
   const item = create();
   for (let i = 0; i < 2; i++) expect((await request(app).post('/record').send(item)).body.data.status).toBe('saved');

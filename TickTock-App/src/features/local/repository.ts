@@ -1,18 +1,19 @@
 import { t as tr } from '@/shared/i18n';
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { isCalendarDay, nextDueDate, shiftReminder, todayInZone } from '@/shared/lib/taskSchedule';
+import { completionPreview, dayBit, dayInZone, isCalendarDay, nextDueDate, shiftReminder, todayInZone } from '@/shared/lib/taskSchedule';
 import type { RepeatRule } from '@/shared/types';
+import { loadCachedWorkCalendar } from '@/features/tasks/api/workCalendar';
 import { calendarDay, habitProgress, storedHabit } from './habitProgress';
 import { kinds, taskSchema, type Kind, type LocalRecord } from './model';
 import { records, put, write } from './database';
 
 type Fields = Record<string, unknown>;
 const now = () => new Date().toISOString();
-async function habitCreationId(profile: string, requestId: string) {
+async function stableCreationId(profile: string, kind: 'habits' | 'completion', requestId: string) {
   const hash = await digestStringAsync(
     CryptoDigestAlgorithm.SHA256,
-    JSON.stringify([profile, 'habits', requestId]),
+    JSON.stringify([profile, kind, requestId]),
   );
   // A deterministic UUIDv8 lets even a deleted card recognize a replay of its creation request.
   return [
@@ -22,6 +23,20 @@ async function habitCreationId(profile: string, requestId: string) {
     (8 | (parseInt(hash[16], 16) & 3)).toString(16) + hash.slice(17, 20),
     hash.slice(20, 32),
   ].join('-');
+}
+
+async function undoOccurrence(db: SQLiteDatabase, profile: string, tasks: LocalRecord[], id: string) {
+  const children = tasks.filter(r => r.value?.sourceId === id);
+  if (!children.length) return;
+  const child = children[0];
+  if (children.length !== 1 || !child.value?.repeatPristine || child.value.completed || child.value.deleted ||
+      tasks.some(r => r.value?.sourceId === child.id) ||
+      (await records(db, profile, 'focus-sessions')).some(r => r.value?.taskId === child.id) ||
+      await db.getFirstAsync("SELECT 1 FROM timer WHERE profile=? AND json_extract(state,'$.taskId')=?", profile, child.id))
+    return 'preserved';
+  // Keep a syncable tombstone. Rechecking the parent reuses this occurrence's stable identity.
+  await put(db, profile, 'tasks', child.id, null);
+  return 'removed';
 }
 function presentHabit(id: string, raw: Fields) {
   const h = storedHabit(raw),
@@ -136,6 +151,8 @@ export function localRequest(profile: string, verb: string, url: string, input?:
   const path = new URL(url, 'https://local.invalid');
   const [name, id, action, entryId] = path.pathname.slice(1).split('/');
   const data = input && typeof input === 'object' ? (input as Fields) : {};
+  // Capture the tap before the serialized database queue, which may finish after midnight.
+  const completedAt = name === 'tasks' && data.completed === true ? data.completedAt ?? now() : null;
   return write(async (db) => {
     if (name === 'stats')
       return {
@@ -218,14 +235,16 @@ export function localRequest(profile: string, verb: string, url: string, input?:
       if (!id && verb === 'POST') {
         const key =
           kind === 'habits' && typeof data.requestId === 'string' && data.requestId
-            ? await habitCreationId(profile, data.requestId)
+            ? await stableCreationId(profile, 'habits', data.requestId)
             : randomUUID();
         if (kind === 'habits') {
           const existing = rows.find((entry) => entry.id === key);
           if (existing?.value) return presentHabit(key, existing.value);
           if (existing) throw Error(tr("这张习惯卡已删除"));
         }
-        const value = await put(db, profile, kind, key, { createdAt: now(), ...data });
+        const value = await put(db, profile, kind, key, {
+          createdAt: now(), ...data, ...(kind === 'tasks' && { completedAt, repeatPristine: false }),
+        });
         return kind === 'habits' ? presentHabit(key, value!) : { ...value, id: key };
       }
       if (kind === 'tasks' && id === 'reorder' && Array.isArray(data.taskIds)) {
@@ -241,7 +260,7 @@ export function localRequest(profile: string, verb: string, url: string, input?:
         for (const [order, key] of [...ids, ...remaining.map((r) => r.id)].entries()) {
           const r = byId.get(key);
           if (r && r.value?.order !== order)
-            await put(db, profile, kind, key, { ...r.value, order });
+            await put(db, profile, kind, key, { ...r.value, order, repeatPristine: false });
         }
         return {};
       }
@@ -256,35 +275,62 @@ export function localRequest(profile: string, verb: string, url: string, input?:
         if (kind === 'groups')
           for (const task of await records(db, profile, 'tasks'))
             if (task.value?.groupId === id)
-              await put(db, profile, 'tasks', task.id, { ...task.value, groupId: null });
+              await put(db, profile, 'tasks', task.id, { ...task.value, groupId: null, repeatPristine: false });
         await put(db, profile, kind, id, null);
         return { id };
       }
       const next: Fields = { ...row.value, ...data };
       if (kind === 'notifications' && action === 'read') next.read = true;
-      if (kind === 'tasks' && 'deleted' in data)
-        next.deletedAt = data.deleted ? (row.value?.deletedAt ?? now()) : null;
+      if (kind === 'tasks') {
+        if ('deleted' in data) next.deletedAt = data.deleted ? (row.value?.deletedAt ?? now()) : null;
+        next.completedAt = !next.completed ? null : row.value?.completed ? row.value.completedAt : completedAt;
+        if (row.value?.repeatPristine && Object.keys(data).some(k =>
+          k !== 'reminderFired' && JSON.stringify(next[k]) !== JSON.stringify(row.value?.[k])))
+          next.repeatPristine = false;
+      }
       const saved = await put(db, profile, kind, id, next);
+      if (kind === 'tasks' && row.value?.repeat === 'COMPLETION' && row.value.completed &&
+          data.completed === false && !next.deleted) {
+        const repeatUndo = await undoOccurrence(db, profile, live, id);
+        return { ...saved, id, ...(repeatUndo && { repeatUndo }) };
+      }
       if (
         kind === 'tasks' &&
         data.completed === true &&
         !next.deleted &&
-        typeof next.date === 'string' && isCalendarDay(next.date) &&
+        (next.repeat === 'COMPLETION' ? !row.value?.completed : typeof next.date === 'string' && isCalendarDay(next.date)) &&
         next.repeat !== 'NONE' &&
         !live.some((r) => r.value?.sourceId === id)
       ) {
         const t = taskSchema.parse(next);
-        const repeatAnchor = t.repeatAnchor ?? Number(t.date.slice(8));
-        const date = nextDueDate(t.date, t.repeat.toLowerCase() as RepeatRule, todayInZone(t.scheduleZone), t.repeatDays, repeatAnchor);
-        await put(db, profile, kind, randomUUID(), {
+        if (t.legalWorkday || t.restPolicy !== 'none') await loadCachedWorkCalendar();
+        const byCompletion = t.repeat === 'COMPLETION';
+        const repeatAnchor = byCompletion ? null : t.repeatAnchor ?? Number(t.date.slice(8));
+        // Persist nominal anchors, even if a holiday moves the actual due date into another week or month.
+        const repeatMonth = t.repeat === 'YEARLY' ? t.repeatMonth ?? Number(t.date.slice(5, 7)) : null;
+        const repeatDays = t.repeat === 'WEEKLY' && !t.repeatDays ? dayBit(t.date) : t.repeatDays;
+        const baseDay = byCompletion ? dayInZone(t.completedAt!, t.scheduleZone) : todayInZone(t.scheduleZone);
+        const date = byCompletion
+          ? completionPreview(baseDay, t).actual
+          : nextDueDate(t.date, t.repeat.toLowerCase() as RepeatRule, baseDay, repeatDays, repeatAnchor ?? undefined,
+            { legalWorkday: t.legalWorkday, restPolicy: t.restPolicy, repeatMonth });
+        if (!date) return { ...saved, id, ...(byCompletion && { repeatUnavailable: true }) };
+        const reminder = shiftReminder(t.reminder, isCalendarDay(t.date) ? t.date : baseDay, date, t.scheduleZone);
+        const childId = byCompletion ? await stableCreationId(profile, 'completion', id) : randomUUID();
+        if (live.some(r => r.id === childId)) return { ...saved, id };
+        await put(db, profile, kind, childId, {
           ...t,
           sourceId: id,
           date,
           repeatAnchor,
+          repeatMonth,
+          repeatDays,
+          repeatPristine: byCompletion,
           createdAt: now(),
           completed: false,
-          reminderFired: false,
-          reminder: shiftReminder(t.reminder, t.date, date, t.scheduleZone),
+          completedAt: null,
+          reminderFired: reminder != null && Date.parse(reminder) <= Date.now(),
+          reminder,
           subtasks: t.subtasks.map((s) => ({ ...s, completed: false })),
         });
       }

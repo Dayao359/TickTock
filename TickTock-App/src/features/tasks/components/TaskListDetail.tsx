@@ -10,6 +10,7 @@ import { useScrollMemory } from '@/shared/lib/workspaceResume';
 import Transition from 'react-native-screen-transitions';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { taskBoundary } from '../listMotion';
+import { listIdFor } from '../taskViews';
 import { taskAddButtonPosition } from '../taskLayout';
 import TaskCard from './TaskCard';
 import TaskInputDialog, { type TaskInput } from './TaskInputDialog';
@@ -30,7 +31,7 @@ export default function TaskListDetail({ group, active, onBack, onBlockChange }:
   const background = isDark ? '#111827' : '#F9FAFB';
   const foreground = isDark ? '#E5E7EB' : '#1F2937';
   const tasks = useWorkspaceStore((s) => s.tasks).filter(
-    (t) => !t.deleted && t.groupId === group.id,
+    (t) => !t.deleted && listIdFor(t) === group.id,
   );
   const completedCount = tasks.filter(task => task.completed).length;
   const percent = tasks.length ? 100 * completedCount / tasks.length : 0;

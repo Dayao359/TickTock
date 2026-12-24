@@ -35,7 +35,14 @@ async function updatesModule(): Promise<typeof ExpoUpdates> {
   return import('expo-updates');
 }
 
-export async function checkRelease(): Promise<UpdateStatus> {
+// Startup and Settings can ask for the same manifest concurrently. Only share a live
+// request so a later manual check never uses cached availability or an earlier failure.
+let checking: Promise<UpdateStatus> | undefined;
+export function checkRelease(): Promise<UpdateStatus> {
+  return checking ??= readRelease().finally(() => { checking = undefined; });
+}
+
+async function readRelease(): Promise<UpdateStatus> {
   const platform = Platform.OS;
   if (platform !== 'android' && platform !== 'ios')
     return { kind: 'message', message: tr("请在手机 App 中检查更新") };
@@ -48,14 +55,18 @@ export async function checkRelease(): Promise<UpdateStatus> {
     if (response.status === 204)
       return { kind: 'message', message: platform === 'ios' ? tr("尚未发布 iOS 更新") : tr("尚未发布 Android 版本") };
     if (!response.ok) throw new Error();
-    release = await response.json();
+    const data: Partial<Release> | null = await response.json();
     if (
-      !Number.isSafeInteger(release.build) ||
-      release.build < 1 ||
-      !release.version ||
-      !release.id
+      typeof data?.build !== 'number' || !Number.isSafeInteger(data.build) || data.build < 1 ||
+      (platform === 'android' && data.build > 0x7fffffff) ||
+      typeof data.version !== 'string' || !data.version.trim() ||
+      typeof data.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.id)
     )
       throw new Error();
+    release = {
+      version: data.version.trim(), build: data.build, id: data.id.toLowerCase(),
+      notes: typeof data.notes === 'string' ? data.notes : '',
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -63,7 +74,7 @@ export async function checkRelease(): Promise<UpdateStatus> {
   const build = Number(
     application?.nativeBuildVersion ?? (platform === 'ios' ? Constants.expoConfig?.ios?.buildNumber : Constants.expoConfig?.android?.versionCode),
   );
-  if (!build) return { kind: 'message', message: tr("无法读取安装包版本") };
+  if (!Number.isSafeInteger(build) || build < 1) return { kind: 'message', message: tr("无法读取安装包版本") };
   if (release.build > build) {
     if (platform === 'ios') return { kind: 'message', message: tr("此更新需要新版 iPhone 安装包，请先安装对应的 IPA") };
     if (previewUsesProductionApks) return { kind: 'message', message: previewApkNotice() };
@@ -73,16 +84,28 @@ export async function checkRelease(): Promise<UpdateStatus> {
   if (__DEV__ || !requireOptionalNativeModule('ExpoUpdates'))
     return { kind: 'message', message: tr("已连接发布源。请在正式安装包中检查热更新") };
 
-  const updates = await updatesModule();
+  return checkHotUpdate(release, await updatesModule());
+}
+
+export async function checkHotUpdate(release: Release, updates: typeof ExpoUpdates): Promise<UpdateStatus> {
   if (!updates.isEnabled || updates.runtimeVersion !== release.version + '(' + release.build + ')')
     return { kind: 'message', message: tr("当前安装包与此热更新不兼容") };
   const runningId = updates.updateId?.toLowerCase();
-  if (runningId === release.id.toLowerCase()) return { kind: 'message', message: tr("已是最新版本") };
+  if (runningId === release.id) return { kind: 'message', message: tr("已是最新版本") };
   const check = await updates.checkForUpdateAsync();
   if (check.isAvailable) {
     const availableId = check.manifest.id.toLowerCase();
     if (availableId === runningId) return { kind: 'message', message: tr("已是最新版本") };
-    if (availableId !== release.id.toLowerCase()) return { kind: 'message', message: tr("更新已变更，请重新检查") };
+    if (availableId !== release.id) return { kind: 'message', message: tr("更新已变更，请重新检查") };
+    // The endpoint reports the native version for runtime compatibility. A matching
+    // OTA may carry a newer display version in its embedded public Expo config.
+    if (Platform.OS === 'android') {
+      const manifest = check.manifest;
+      const label = 'extra' in manifest ? manifest.extra?.expoClient?.extra?.androidRelease : undefined;
+      const version = label?.runtimeVersion === updates.runtimeVersion &&
+        typeof label.version === 'string' && label.version.trim() ? label.version.trim() : appVersion;
+      return { kind: 'ota', release: { ...release, version } };
+    }
     return { kind: 'ota', release };
   }
   if (check.reason === updates.UpdateCheckResultNotAvailableReason.UPDATE_PREVIOUSLY_FAILED)
@@ -100,7 +123,7 @@ export async function downloadRelease() {
 export async function restartWithUpdate() {
   await (await updatesModule()).reloadAsync();
 }
-export type ApkStatus = { phase: 'idle' | 'download' | 'ready' | 'failed'; bytes?: number; total?: number; pendingInstall?: boolean; waiting?: '' | 'network' | 'wifi' | 'retry' };
+export type ApkStatus = { phase: 'idle' | 'download' | 'ready' | 'failed'; build?: number; bytes?: number; total?: number; pendingInstall?: boolean; waiting?: '' | 'network' | 'wifi' | 'retry' };
 export const apkTransfer = mobileUpdatesEnabled ? requireOptionalNativeModule<{
   download(): Promise<string | null>;
   cancelDownload?: () => Promise<boolean>;

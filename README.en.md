@@ -49,6 +49,14 @@ On your phone, add “Outline the book club discussion” to your list and set a
 </p>
 <p align="center"><sub>Mobile web · Today’s tasks / Focus timer / Habit tracker</sub></p>
 
+## Android 1.1.1
+
+- Today groups tasks by date. Rename the default list and check off tasks to see the remaining cards slide up.
+- Schedule tasks on working days in mainland China, including weekend shifts, or count from the day you finish. Weekly, monthly and yearly schedules can move a date to the previous or next workday, or skip it.
+- Track birthdays and anniversaries using the Gregorian or Chinese lunar calendar. The birth year and alarm are optional.
+
+[Release notes and downloads](https://github.com/Dayao359/TickTock/releases/tag/v1.1.1). For self-hosted sync, [back up and upgrade the server](TickTock-Web/deployment/SELF_HOST.md) before using the new rules.
+
 ## Choose where to keep your data
 
 | Mode | Where your data lives | Get started |

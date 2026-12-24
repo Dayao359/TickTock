@@ -4,6 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import { scopedAccount } from '@/shared/config/server';
 import { workspaceGeneration } from './context';
 import { apiClient } from '@/shared/api/client';
+import { assertSchedulesSupported } from '@/features/tasks/api/workCalendar';
 import type { ApiResponse } from '@/shared/api/types';
 import { records, put, write } from './database';
 import { kinds, taskSchema, type LocalRecord } from './model';
@@ -70,6 +71,7 @@ export async function syncLocal(
   const pending = all
     .filter((r) => previous.get(r.kind + '/' + r.id) !== r.revision)
     .sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
+  await assertSchedulesSupported(pending);
   const uploaded = new Set<string>();
   for (const [i, row] of pending.entries()) {
     progress(tr("正在同步 {0} / {1}", i + 1, pending.length));

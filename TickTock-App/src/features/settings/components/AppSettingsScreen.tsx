@@ -166,7 +166,7 @@ export default function AppSettingsScreen() {
             </View>
           </>}
           <EntitlementsPanel dark={isDark} />
-          {(!localId || apk.phase !== 'idle' || otaPhase !== 'idle') && (
+          {(Platform.OS === 'android' || !localId || apk.phase !== 'idle' || otaPhase !== 'idle') && (
             <>
             <Text accessibilityRole="header" style={headingStyle}>{tr("更新")}</Text>
             <View className="px-4 py-3" style={groupStyle}>
@@ -218,7 +218,7 @@ export default function AppSettingsScreen() {
               {error || apkError || otaError}
             </Text>
           )}
-          {apk.phase === 'failed' && (
+          {apk.phase === 'failed' && !apkError && (
             <Text style={{ color: '#C23434', padding: 12 }}>{tr("安装包下载中断，请重新下载。")}</Text>
           )}
         </ScrollView>

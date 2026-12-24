@@ -4,7 +4,7 @@ const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 // Only the minute-precision ISO offset form is written by the alarm time picker.
 const alarmPattern = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d[+-]\d\d:\d\d$/;
 const two = (n: number) => String(n).padStart(2, '0');
-const localDay = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+export const localDay = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const localTime = (d: Date) => two(d.getHours()) + ':' + two(d.getMinutes());
 
 export function countdownDate(target = '') {

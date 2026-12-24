@@ -1,5 +1,5 @@
 import type { Priority, RepeatRule, SubTask, Task } from '@/shared/types';
-import { nextDueDate } from './taskSchedule';
+import { completionLimits, nextDueDate } from './taskSchedule';
 
 function formatLocalDate(date: Date): string {
   const y = date.getFullYear();
@@ -31,6 +31,11 @@ export function normalizeTask(value: unknown): Task {
     groupValue && typeof groupValue === 'object'
       ? String((groupValue as { label?: unknown }).label ?? '')
       : String(groupValue ?? '');
+  const month = Number(task.repeatMonth);
+  const interval = Number(task.repeatInterval);
+  const repeatUnit = task.repeatUnit === 'week' || task.repeatUnit === 'month' || task.repeatUnit === 'year'
+    ? task.repeatUnit : 'day';
+  const policy = task.restPolicy;
 
   return {
     id: String(task.id ?? ''),
@@ -41,6 +46,8 @@ export function normalizeTask(value: unknown): Task {
     group,
     groupId: task.groupId ? String(task.groupId) : null,
     completed: Boolean(task.completed),
+    completedAt: typeof task.completedAt === 'string' && Number.isFinite(Date.parse(task.completedAt))
+      ? new Date(task.completedAt).toISOString() : null,
     deleted: Boolean(task.deleted),
     pinned: Boolean(task.pinned),
     subtasks: parseArray<SubTask>(task.subtasks),
@@ -50,6 +57,11 @@ export function normalizeTask(value: unknown): Task {
     repeat: normalizeEnum<RepeatRule>(task.repeat, 'none'),
     repeatDays: Number(task.repeatDays) || 0,
     repeatAnchor: Number(task.repeatAnchor) || null,
+    repeatMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : null,
+    repeatInterval: Number.isInteger(interval) && interval >= 1 && interval <= completionLimits[repeatUnit] ? interval : 7,
+    repeatUnit,
+    legalWorkday: task.legalWorkday === true,
+    restPolicy: policy === 'previous' || policy === 'next' || policy === 'skip' ? policy : 'none',
     scheduleZone: typeof task.scheduleZone === 'string' ? task.scheduleZone : null,
     createdAt: String(task.createdAt ?? ''),
     deletedAt: task.deletedAt ? String(task.deletedAt) : undefined,

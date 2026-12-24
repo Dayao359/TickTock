@@ -8,7 +8,31 @@ import { t, useLanguage } from '@/shared/i18n';
 import { showToast } from '@/shared/components/ui/Toast';
 import type { CountdownEvent } from '@/shared/types';
 import { countdownApi } from './api/countdownApi';
-import { countdownDate } from './countdownDate';
+import { alarmRows, currentDay } from './annualDate';
+import { annualSchema } from './annualSchema';
+import { loadAnnualFallback, saveAnnualFallback } from '@/shared/lib/storage';
+
+async function restoreRule(owner: string, event: CountdownEvent, version: number) {
+  const value = owner.startsWith('account.') ? await loadAnnualFallback(owner, event.id).catch(() => null) : null;
+  if (event.annual) {
+    const rule = annualSchema.safeParse(event.annual);
+    if (!rule.success) return { ...event, annual: null };
+    // A migrated row can initially have annual=null. Once a cloud rule has arrived,
+    // a later removal on another device must not revive the legacy device-only rule.
+    if (value && revision === version && owner === currentOwner(useAuthStore.getState())) {
+      await saveAnnualFallback(owner, event.id, null)
+        .catch(() => showToast(t('年度日期未能保存到本机'), 'error'));
+    }
+    return event;
+  }
+  if (!value) return event;
+  try {
+    const data = JSON.parse(value);
+    const rule = annualSchema.safeParse(data.annual);
+    if (rule.success && data.targetDate === event.targetDate) return { ...event, annual: rule.data };
+  } catch { /* Ignore invalid device-only metadata. */ }
+  return event;
+}
 
 type Scope = { owner: string | null; events: CountdownEvent[] | null };
 export const useCountdownEvents = create<Scope>(() => ({ owner: null, events: null }));
@@ -29,10 +53,8 @@ function syncAlarms() {
   if (!native?.syncCountdowns) return;
   const { owner, events } = useCountdownEvents.getState();
   // A missing list on cold start preserves already scheduled alarms for the same owner.
-  const rows = events?.flatMap(event => {
-    const { end } = countdownDate(event.targetDate);
-    return end === null ? [] : [{ id: event.id, title: event.title, end }];
-  }) ?? (owner ? null : []);
+  const today = currentDay();
+  const rows = events?.flatMap(event => alarmRows(event, today)) ?? (owner ? null : []);
   const english = useLanguage.getState().language === 'en';
   nativeQueue = nativeQueue.then(() => native.syncCountdowns!(owner ?? '', JSON.stringify(rows), english))
     .catch(() => showToast(t('系统闹钟同步失败，请检查闹钟和通知权限。'), 'error'));
@@ -56,7 +78,9 @@ export async function refreshCountdowns(silent = false) {
   const read = countdownApi.list(silent).then(async response => {
     if (revision !== version || owner !== currentOwner(useAuthStore.getState())) return;
     if (!Array.isArray(response.data)) throw Error('Invalid countdown list');
-    useCountdownEvents.setState({ events: response.data });
+    const events = await Promise.all(response.data.map(event => restoreRule(owner, event, version)));
+    if (revision !== version || owner !== currentOwner(useAuthStore.getState())) return;
+    useCountdownEvents.setState({ events });
     await syncAlarms();
   });
   reading = read;
@@ -70,10 +94,18 @@ async function changeCountdown(id: string | undefined, data: Omit<CountdownEvent
   if (!owner) throw Error('Workspace unavailable');
   if (!useCountdownEvents.getState().events) await refreshCountdowns();
   if (owner !== currentOwner(useAuthStore.getState())) throw Error('Workspace changed');
-  const saved = data
+  let saved = data
     ? (await (id ? countdownApi.update(id, data) : countdownApi.create(data))).data
     : null;
   if (!data && id) await countdownApi.delete(id);
+  const key = saved?.id ?? id;
+  if (owner.startsWith('account.') && key) {
+    const fallback = saved && data?.annual && !Object.hasOwn(saved, 'annual')
+      ? { annual: data.annual, targetDate: saved.targetDate } : null;
+    if (saved && fallback) saved = { ...saved, annual: fallback.annual };
+    await saveAnnualFallback(owner, key, fallback ? JSON.stringify(fallback) : null)
+      .catch(() => showToast(t('年度日期未能保存到本机'), 'error'));
+  }
   if (owner !== currentOwner(useAuthStore.getState()) || useCountdownEvents.getState().owner !== owner) return;
   revision++;
   reading = null;

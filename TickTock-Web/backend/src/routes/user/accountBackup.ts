@@ -53,6 +53,9 @@ async function snapshot(tx: Tx, userId: string) {
   for (const t of tasks) add('tasks', t.id, {
     title: t.title, content: t.content ?? '', date: t.date ?? '', priority: t.priority,
     repeat: t.repeat, repeatDays: t.repeatDays, repeatAnchor: t.repeatAnchor, scheduleZone: t.scheduleZone,
+    repeatMonth: t.repeatMonth, legalWorkday: t.legalWorkday, restPolicy: t.restPolicy,
+    repeatUnit: t.repeatUnit, repeatInterval: t.repeatInterval, repeatPristine: t.repeatPristine,
+    completedAt: t.completedAt?.toISOString() ?? null,
     groupId: t.groupId && groupIds.has(t.groupId) ? id('groups', t.groupId) : null,
     tags: jsonList(t.tags), subtasks: jsonList(t.subtasks), attachments: jsonList(t.attachments),
     reminder: t.reminder, completed: t.completed, deleted: t.deleted, pinned: t.pinned,
@@ -60,7 +63,9 @@ async function snapshot(tx: Tx, userId: string) {
     createdAt: t.createdAt.toISOString(), order: t.sortOrder ?? undefined,
   });
   for (const f of focus) add('focus-sessions', f.id, { startedAt: f.startedAt.toISOString(), duration: f.duration, completed: f.completed, taskId: taskRef(f.taskId) });
-  for (const c of countdowns) add('countdown-events', c.id, { title: c.title, color: c.color, targetDate: c.targetDate });
+  for (const c of countdowns) add('countdown-events', c.id, {
+    title: c.title, color: c.color, targetDate: c.targetDate, ...(c.annual ? { annual: c.annual } : {}),
+  });
   for (const h of habits) add('habits', h.id, {
     name: h.name, color: h.color, icon: h.icon, reward: h.reward, timeZone: h.timeZone,
     countMode: h.countMode, dayMode: h.dayMode, targetCount: h.targetCount, targetDays: h.targetDays,

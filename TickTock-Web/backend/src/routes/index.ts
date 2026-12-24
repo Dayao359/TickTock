@@ -2,6 +2,7 @@ import { notifyWorkspace } from '../realtime/workspace';
 import { Router } from 'express';
 import uacRoutes from './uac';
 import mobileUpdates from './mobileUpdates';
+import { WORK_CALENDARS } from '../utils/workCalendar';
 import localSync from './user/localSync';
 import adminAuthRoutes from './admin/auth';
 import adminRoutes from './admin/index';
@@ -29,6 +30,9 @@ router.use((req, res, next) => {
   next();
 });
 router.use('/mobile-updates', mobileUpdates);
+router.get('/work-calendar', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600').json({ calendars: WORK_CALENDARS, completionRepeat: true });
+});
 
 // 管理后台认证路由（公开）
 router.use('/admin/auth', adminAuthRoutes);

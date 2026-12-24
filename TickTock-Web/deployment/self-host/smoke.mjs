@@ -21,7 +21,23 @@ export async function checkServices(origin, email, password, label, create) {
   assert.equal(admin.admin.role, 'SUPER');
   const user = await api('auth/login', { account: email, password });
   assert.equal(user.user.id, 'admin:' + admin.admin.id);
-  if (create) await api('groups', { label, color: '#336699' }, user.accessToken);
+  const annual = { kind: 'birthday', lunar: false, year: 2000, month: 2, day: 29 };
+  if (create) {
+    await api('groups', { label, color: '#336699' }, user.accessToken);
+    await api('countdown-events', { title: label, color: '#336699', targetDate: '2028-02-29', annual }, user.accessToken);
+    await api('tasks', {
+      title: label, date: '2026-12-22', repeat: 'COMPLETION', repeatInterval: 5,
+      repeatUnit: 'day', restPolicy: 'next', scheduleZone: 'Asia/Shanghai',
+    }, user.accessToken);
+  }
+  // Check the migrated columns on first start and after Compose recreates the app.
+  const events = await api('countdown-events', null, user.accessToken);
+  assert.deepEqual(events.find(event => event.title === label)?.annual, annual);
+  const tasks = await api('tasks', null, user.accessToken);
+  const task = tasks.data.find(item => item.title === label);
+  assert.equal(task?.repeat, 'COMPLETION');
+  assert.equal(task.repeatInterval, 5);
+  assert.equal(task.restPolicy, 'next');
   const groups = await api('groups', null, user.accessToken);
   assert.equal(groups.filter((group) => group.label === label).length, 1);
 }

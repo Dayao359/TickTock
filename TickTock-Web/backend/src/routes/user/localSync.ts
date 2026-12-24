@@ -34,8 +34,9 @@ const envelope = z.object({
   ]).optional(),
 });
 type Item = z.infer<typeof envelope>;
-const task = updateTaskSchema.extend({
+const task = updateTaskSchema.safeExtend({
   title: z.string().min(1).max(200),
+  repeatPristine: z.boolean().optional(),
   order: z.number().int().nonnegative().optional(),
   createdAt: z.string().datetime(),
   sourceId: uuid.nullable(),
@@ -78,12 +79,37 @@ const notification = z.object({
   type: z.enum(['info', 'success', 'warning']),
 });
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+// The phone assigns this UUID before syncing. An online completion of the same source
+// must reserve the very same cloud row, even if the child is uploaded separately later.
+function completionChildUuid(profile: string, sourceId: string) {
+  const h = hash(JSON.stringify([profile, 'completion', sourceId]));
+  const variant = (8 | (parseInt(h[16], 16) & 3)).toString(16);
+  return [h.slice(0, 8), h.slice(8, 12), '8' + h.slice(13, 16), variant + h.slice(17, 20), h.slice(20, 32)].join('-');
+}
 function rowDigest(kind: Kind, value: unknown) {
   // Older receipts predate these default columns. Unchanged records must still compare equal.
+  if (kind === 'countdown-events' && value && typeof value === 'object') {
+    const row = { ...value } as Record<string, unknown>;
+    if (row.annual == null) delete row.annual;
+    return hash(JSON.stringify(row));
+  }
+  if (kind === 'countdown-events' && value && typeof value === 'object') {
+    const row = { ...value } as Record<string, unknown>;
+    if (row.annual == null) delete row.annual;
+    return hash(JSON.stringify(row));
+  }
   if (kind === 'tasks' && value && typeof value === 'object') {
     const row = { ...value } as Record<string, unknown>;
     if (!row.repeatDays) delete row.repeatDays;
     if (!row.repeatAnchor) delete row.repeatAnchor;
+    if (row.repeatMonth == null) delete row.repeatMonth;
+    if (!row.legalWorkday) delete row.legalWorkday;
+    if (row.restPolicy === 'none') delete row.restPolicy;
+    if (row.completedAt == null) delete row.completedAt;
+    if (row.repeatInterval === 7) delete row.repeatInterval;
+    if (row.repeatUnit === 'day') delete row.repeatUnit;
+    if (!row.repeatPristine) delete row.repeatPristine;
+    delete row.repeatChildId;
     if (!row.scheduleZone) delete row.scheduleZone;
     return hash(JSON.stringify(row));
   }
@@ -124,7 +150,7 @@ async function resolveTaskGroup(tx: Tx, item: Pick<Item, 'profile' | 'missingGro
   });
   return id;
 }
-async function apply(tx: Tx, item: Pick<Item, 'profile' | 'kind' | 'value' | 'missingGroup'>, id: string, userId: string, backupKey?: (kind: Kind, id: string) => string) {
+async function apply(tx: Tx, item: Pick<Item, 'id' | 'profile' | 'kind' | 'value' | 'missingGroup'>, id: string, userId: string, backupKey?: (kind: Kind, id: string) => string) {
   const where = { id, userId },
     v = item.value;
   const key = backupKey ?? ((k: Kind, s: string) => cloudKey(userId, item.profile, k, s));
@@ -142,7 +168,8 @@ async function apply(tx: Tx, item: Pick<Item, 'profile' | 'kind' | 'value' | 'mi
     }
     case 'countdown-events': {
       if (!v) return tx.countdownEvent.deleteMany({ where });
-      const d = createCountdownSchema.parse(v);
+      const parsed = createCountdownSchema.parse(v);
+      const d = { ...parsed, annual: parsed.annual ?? Prisma.DbNull };
       return tx.countdownEvent.upsert({ where: { id }, create: { ...where, ...d }, update: d });
     }
     case 'notifications': {
@@ -165,6 +192,10 @@ async function apply(tx: Tx, item: Pick<Item, 'profile' | 'kind' | 'value' | 'mi
       const {order,...fields}=t;
       const d = {
         ...fields,sortOrder:order??null,
+        completedAt: t.completedAt ? new Date(t.completedAt) : t.completed === false ? null : t.completedAt,
+        repeatPristine: !!(t.repeatPristine && t.sourceId && t.repeat === 'COMPLETION' && !t.completed && !t.deleted),
+        ...(!backupKey && t.repeat === 'COMPLETION'
+          ? { repeatChildId: key('tasks', completionChildUuid(item.profile, item.id)) } : {}),
         repeatDays: t.repeatDays ?? 0, repeatAnchor: t.repeatAnchor ?? null, scheduleZone: t.scheduleZone ?? null,
         date: t.date || null,
         reminder: t.reminder || null,
@@ -174,7 +205,12 @@ async function apply(tx: Tx, item: Pick<Item, 'profile' | 'kind' | 'value' | 'mi
         tags: JSON.stringify(t.tags ?? []),
         attachments: JSON.stringify(attachments),
       };
-      return tx.task.upsert({ where: { id }, create: { ...where, ...d }, update: d });
+      // On updates, legacy clients omit these fields. Keep the stored scheduling preferences.
+      return tx.task.upsert({
+        where: { id },
+        create: { ...where, repeatMonth: null, legalWorkday: false, restPolicy: 'none', ...d },
+        update: d,
+      });
     }
     case 'habits': {
       if (!v) return tx.habitCard.deleteMany({ where });
@@ -198,7 +234,7 @@ async function apply(tx: Tx, item: Pick<Item, 'profile' | 'kind' | 'value' | 'mi
   }
 }
 router.use('/backup', accountBackupRouter(async (tx, userId, row, resolve) => {
-  await apply(tx, { kind: row.kind, value: row.value, profile: userId }, resolve(row.kind, row.id), userId, resolve);
+  await apply(tx, { id: row.id, kind: row.kind, value: row.value, profile: userId }, resolve(row.kind, row.id), userId, resolve);
 }));
 router.post(
   '/record',

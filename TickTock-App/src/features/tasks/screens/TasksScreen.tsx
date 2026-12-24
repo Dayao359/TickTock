@@ -24,6 +24,10 @@ import { taskAddButtonPosition } from '../taskLayout';
 import FilterPill from '@/shared/components/ui/FilterPill';
 import TaskCard from '@/features/tasks/components/TaskCard';
 import ListCard from '../components/ListCard';
+import TodayAgenda, { useLocalDay } from '../components/TodayAgenda';
+import { useAgendaCompletion } from '../components/AgendaCompletion';
+import { defaultListId, groupAgenda, listIdFor, pendingCount, taskLists } from '../taskViews';
+import type { Task } from '@/shared/types';
 import ListSlide from '../components/ListSlide';
 import TaskListDetail from '../components/TaskListDetail';
 import { useOpenTaskInput } from '@/features/tasks/components/TaskInputDialog';
@@ -59,7 +63,9 @@ export default function TasksScreen() {
   const selection = useViewState((s) => s.filter);
   const activeFilter = selection ?? initialFilter ?? 'today';
   const listId = useViewState(s => s.listId);
-  const group = groups.find(item => item.id === listId);
+  const defaultName = useWorkspaceStore(s => s.defaultListName) ?? tr('默认清单');
+  const lists = useMemo(() => taskLists(groups, defaultName), [groups, defaultName]);
+  const group = lists.find(item => item.id === listId);
   const [detailBlocked, setDetailBlocked] = useState(false);
   const closeList = useCallback(() => useViewState.setState({ listId: undefined }), []);
   useEffect(() => {
@@ -90,40 +96,48 @@ export default function TasksScreen() {
   const addButton = useRef<View>(null);
   // --- Derived data ---
 
-  const todayTasks = getTasksByFilter('today');
+  const today = useLocalDay();
+  const listScroll = useScrollMemory('tasks-lists');
+  const todayScroll = useScrollMemory('tasks-today');
+  const doneScroll = useScrollMemory('tasks-done');
+  const trashScroll = useScrollMemory('tasks-trash');
+  const [revealId, setRevealId] = useState<string>();
+  const { leaving, complete, release } = useAgendaCompletion();
+  const agenda = useMemo(() => groupAgenda(tasks, today, leaving), [tasks, today, leaving]);
+  const todayCount = pendingCount(agenda.overdue) + pendingCount(agenda.today);
   const doneTasks = getTasksByFilter('done');
   const trashTasks = getTasksByFilter('trash');
 
   const filterTabs = useMemo(
     () => [
-      { id: 'lists', label: tr("清单"), count: groups.length },
-      { id: 'today', label: tr(taskFilterLabels.today), count: todayTasks.length },
+      { id: 'lists', label: tr("清单"), count: lists.length },
+      { id: 'today', label: tr(taskFilterLabels.today), count: todayCount },
       { id: 'done', label: tr(taskFilterLabels.done), count: doneTasks.length },
       { id: 'trash', label: tr(taskFilterLabels.trash), count: trashTasks.length },
     ],
-    [tr, groups, todayTasks, doneTasks, trashTasks],
+    [tr, lists.length, todayCount, doneTasks.length, trashTasks.length],
   );
 
-  const rowsFor = (filter: FilterId) => {
-    const rows = filter === 'today' ? todayTasks : filter === 'done' ? doneTasks : trashTasks;
-    const q = searchQuery.trim().toLowerCase();
-    return q
-      ? rows.filter(
-          (task) =>
-            task.title.toLowerCase().includes(q) ||
-            task.tags?.some((tag) => tag.toLowerCase().includes(q)),
-        )
-      : rows;
+  const query = searchQuery.trim().toLowerCase();
+  const matching = (rows: Task[]) => query
+    ? rows.filter(task => task.title.toLowerCase().includes(query) ||
+        task.tags.some(tag => tag.toLowerCase().includes(query)))
+    : rows;
+  const sections = {
+    overdue: matching(agenda.overdue),
+    today: matching(agenda.today),
+    future: matching(agenda.future),
   };
 
   const groupTaskCounts = useMemo(() => {
     const map = new Map<string, { total: number; completed: number }>();
     for (const task of tasks) {
-      if (task.deleted || !task.groupId) continue;
-      const count = map.get(task.groupId) ?? { total: 0, completed: 0 };
+      if (task.deleted) continue;
+      const id = listIdFor(task);
+      const count = map.get(id) ?? { total: 0, completed: 0 };
       count.total++;
       if (task.completed) count.completed++;
-      map.set(task.groupId, count);
+      map.set(id, count);
     }
     return map;
   }, [tasks]);
@@ -154,8 +168,12 @@ export default function TasksScreen() {
   }, [tr, emptyTrash]);
 
   const openFABSheet = useCallback(() => {
-    if (activeFilter === 'today') setSearchQuery('');
-    openTaskInput({ kind: activeFilter === 'lists' ? 'createList' : 'createTask' }, addButton.current);
+    if (activeFilter === 'lists') {
+      openTaskInput({ kind: 'createList' }, addButton.current);
+    } else {
+      setSearchQuery('');
+      openTaskInput({ kind: 'createTask', onCreated: task => setRevealId(task.id) }, addButton.current);
+    }
   }, [activeFilter, openTaskInput]);
 
   // --- Render helpers ---
@@ -175,44 +193,41 @@ export default function TasksScreen() {
         {taskSections.map((filter) => {
           if (filter === 'lists') {
             const directory = (
-              <FilterContent filter="lists" className="flex-1"
+              <ScrollView {...listScroll} nestedScrollEnabled className="flex-1"
                 contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }}
                 refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} />}>
-                {groups.length === 0 ? (
-                  <EmptyState icon="folder-open-outline" text={tr("还没有清单")} />
-                ) : (
-                  <View className="pt-2" style={{ marginHorizontal: 16, gap: 10 }}>
-                    {groups.map((g) => (
-                      <ListCard
-                        key={g.id}
-                        list={g}
-                        onAction={(action) => {
-                          if (action === 'rename') return openTaskInput({ kind: 'renameList', group: g });
-                          showDialog(
-                            tr("删除清单"),
-                            tr("删除「{0}」？清单里的任务会保留在无分组中。", g.label),
-                            [
-                              { text: tr("取消"), style: 'cancel' },
-                              {
-                                text: tr("删除"),
-                                style: 'destructive',
-                                onPress: () => {
-                                  void deleteGroup(g.id).catch(() =>
-                                    showDialog(tr("删除失败"), tr("请稍后重试")),
-                                  );
-                                },
+                <View className="pt-2" style={{ marginHorizontal: 16, gap: 10 }}>
+                  {lists.map((g) => (
+                    <ListCard
+                      key={g.id}
+                      list={g}
+                      onAction={(action) => {
+                        if (action === 'rename') return openTaskInput({ kind: 'renameList', group: g });
+                        if (g.id === defaultListId) return;
+                        showDialog(
+                          tr("删除清单"),
+                          tr("删除「{0}」？清单里的任务会移至「{1}」。", g.label, defaultName),
+                          [
+                            { text: tr("取消"), style: 'cancel' },
+                            {
+                              text: tr("删除"),
+                              style: 'destructive',
+                              onPress: () => {
+                                void deleteGroup(g.id).catch(() =>
+                                  showDialog(tr("删除失败"), tr("请稍后重试")),
+                                );
                               },
-                            ],
-                          );
-                        }}
-                        taskCount={groupTaskCounts.get(g.id)?.total ?? 0}
-                        completedCount={groupTaskCounts.get(g.id)?.completed ?? 0}
-                        onPress={() => useViewState.setState({ listId: g.id })}
-                      />
-                    ))}
-                  </View>
-                )}
-              </FilterContent>
+                            },
+                          ],
+                        );
+                      }}
+                      taskCount={groupTaskCounts.get(g.id)?.total ?? 0}
+                      completedCount={groupTaskCounts.get(g.id)?.completed ?? 0}
+                      onPress={() => useViewState.setState({ listId: g.id })}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
             );
             return (
               <View key={filter} style={{ width }}
@@ -226,7 +241,39 @@ export default function TasksScreen() {
               </View>
             );
           }
-          const currentTasks = rowsFor(filter);
+          const currentTasks = filter === 'today' ? [] : matching(filter === 'done' ? doneTasks : trashTasks);
+          const empty = filter === 'today'
+            ? !sections.overdue.length && !sections.today.length && !sections.future.length
+            : currentTasks.length === 0;
+          const renderTask = (t: Task) => (
+            <TaskCard
+              key={t.id}
+              task={t}
+              today={today}
+              metadataRowHeight={metadataRowHeight}
+              boundaryId={filterTaskBoundary(filter, t.id)}
+              onToggleComplete={filter === 'today' ? complete : handleToggleComplete}
+              completing={filter === 'today' && t.completed}
+              onPress={(id) =>
+                router.push({
+                  pathname: '/filter/[filter]/[taskId]',
+                  params: { filter, taskId: id },
+                })
+              }
+              onDelete={filter === 'trash' ? handleDeleteTask : undefined}
+              showDeleteButton={filter === 'trash'}
+              allowFocus={filter === 'today'}
+              onAction={async (action, task) => {
+                if (action === 'focus') return openTaskFocus(task.id);
+                if (action === 'rename') return openTaskInput({ kind: 'renameTask', task });
+                if (action === 'permanent') return handleDeleteTask(task.id);
+                if (action === 'trash' || action === 'restore') {
+                  const changed = await setTasksTrashed([task.id], action === 'trash');
+                  if (!changed.length) showDialog(tr("操作失败"), tr("请稍后重试"));
+                }
+              }}
+            />
+          );
           return (
             <View
               key={filter}
@@ -272,63 +319,29 @@ export default function TasksScreen() {
                 </View>
               </View>
 
-              {/* Main content */}
-              <FilterContent
-                filter={filter}
+              <ScrollView
+                {...(filter === 'today' ? todayScroll : filter === 'done' ? doneScroll : trashScroll)}
                 className="flex-1"
+                nestedScrollEnabled
                 contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }}
                 refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} />}
                 keyboardShouldPersistTaps="handled"
               >
-                {currentTasks.length === 0 ? (
+                {empty ? (
                   <EmptyState
-                    icon={
-                      filter === 'today'
-                        ? 'sunny-outline'
-                        : filter === 'done'
-                          ? 'checkmark-done-outline'
-                          : 'trash-outline'
-                    }
-                    text={
-                      filter === 'today'
-                        ? tr("今天没有待办任务")
-                        : filter === 'done'
-                          ? tr("还没有已完成的任务")
-                          : tr("回收站为空")
-                    }
+                    icon={filter === 'today' ? 'sunny-outline' : filter === 'done' ? 'checkmark-done-outline' : 'trash-outline'}
+                    text={query ? tr("没有匹配的任务") : filter === 'today' ? tr("今天没有待办任务")
+                      : filter === 'done' ? tr("还没有已完成的任务") : tr("回收站为空")}
                   />
+                ) : filter === 'today' ? (
+                  <TodayAgenda sections={sections} searching={!!query} scroll={todayScroll.ref} release={release}
+                    revealId={revealId} onRevealed={() => setRevealId(undefined)} renderTask={renderTask} />
                 ) : (
                   <View className="gap-2 pt-2" style={{ paddingHorizontal: 16 }}>
-                    {currentTasks.map((t) => (
-                      <TaskCard
-                        key={t.id}
-                        task={t}
-                        metadataRowHeight={metadataRowHeight}
-                        boundaryId={filterTaskBoundary(filter, t.id)}
-                        onToggleComplete={handleToggleComplete}
-                        onPress={(id) =>
-                          router.push({
-                            pathname: '/filter/[filter]/[taskId]',
-                            params: { filter, taskId: id },
-                          })
-                        }
-                        onDelete={filter === 'trash' ? handleDeleteTask : undefined}
-                        showDeleteButton={filter === 'trash'}
-                        allowFocus={filter === 'today'}
-                        onAction={async (action, task) => {
-                          if (action === 'focus') return openTaskFocus(task.id);
-                          if (action === 'rename') return openTaskInput({ kind: 'renameTask', task });
-                          if (action === 'permanent') return handleDeleteTask(task.id);
-                          if (action === 'trash' || action === 'restore') {
-                            const changed = await setTasksTrashed([task.id], action === 'trash');
-                            if (!changed.length) showDialog(tr("操作失败"), tr("请稍后重试"));
-                          }
-                        }}
-                      />
-                    ))}
+                    {currentTasks.map(renderTask)}
                   </View>
                 )}
-              </FilterContent>
+              </ScrollView>
               {filter === 'trash' && trashTasks.length > 0 && (
                 <View
                   className="absolute left-0 right-0 items-center"
@@ -384,14 +397,6 @@ export default function TasksScreen() {
       </Animated.View>
     </View>
   );
-}
-
-function FilterContent({
-  filter,
-  ...props
-}: React.ComponentProps<typeof ScrollView> & { filter: FilterId }) {
-  const memory = useScrollMemory('tasks-' + filter);
-  return <ScrollView {...props} {...memory} nestedScrollEnabled />;
 }
 
 function EmptyState({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {

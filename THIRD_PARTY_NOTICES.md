@@ -9,6 +9,7 @@ TickTock 的原创代码按[自用与内部使用许可](LICENSE)提供。以下
 | [Web 头像图形](TickTock-Web/frontend/customer/src/mobile/components/drawer-avatars.svg) | Google Noto Emoji v2.047，六幅原图整理为 SVG 符号。[Apache-2.0 和来源](TickTock-Web/frontend/customer/public/Noto-Emoji-LICENSE.txt) |
 | Web 表盘和抽屉图标 | Ionicons，来自 @expo/vector-icons。[Ionicons MIT](licenses/upstream/ionicons.txt) 和 [vector-icons MIT](licenses/upstream/vector-icons.txt)。图标声明随 [dial-icons.svg](TickTock-Web/frontend/customer/src/mobile/components/dial-icons.svg) 和 [drawer-icons.svg](TickTock-Web/frontend/customer/src/mobile/components/drawer-icons.svg) 保留。 |
 | [管理端 App.tsx](TickTock-Web/frontend/admin/src/App.tsx) | 文件头保留 [Apache-2.0](licenses/Apache-2.0.txt) 标记。 |
+| 公历和农历换算 | [lunar-typescript 1.8.8](https://github.com/6tail/lunar-typescript) · [MIT, Copyright (c) 2020 6tail](licenses/upstream/lunar-typescript.txt) |
 | [任务卡片转场](TickTock-App/src/features/tasks/components/ListSlide.tsx) | 参考 React Navigation 的 forHorizontalIOS。[MIT](licenses/react-navigation.txt) |
 
 ## 移动端补丁

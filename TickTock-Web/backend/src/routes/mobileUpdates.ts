@@ -7,6 +7,7 @@ import { unzipSync } from 'fflate';
 const router = Router();
 type Platform = 'android' | 'ios';
 const archiveName = (platform: Platform) => `ticktock-${platform}-ota.zip`;
+const apkName = /^ticktock-android-[1-9]\d{0,9}\.apk$/;
 const maxArchiveBytes = 64 * 1024 * 1024;
 type Attachment = { name: string; browser_download_url: string };
 type Release = { id: number; tag_name: string; body: string; draft: boolean; prerelease: boolean; assets: Attachment[] };
@@ -53,13 +54,13 @@ function endpoint(path: string) {
 }
 
 // Newest stable matching release. The same repository can publish web and native releases.
-async function findAttachment(name: string) {
+async function findAttachment(matches: (asset: Attachment) => boolean) {
   for (let page = 1; ; page++) {
     const response = await upstream(endpoint('?limit=30&page=' + page));
     const rows: Release[] = await response.json();
     for (const release of rows) {
       if (release.draft || release.prerelease) continue;
-      const asset = release.assets?.find((entry) => entry.name === name);
+      const asset = release.assets?.find(matches);
       if (asset) return { release, asset };
     }
     if (!rows.length || (!response.headers.get('link')?.includes('rel="next"') && rows.length < 30)) return null;
@@ -70,7 +71,7 @@ const latest = new Map<Platform, { result: ReturnType<typeof findAttachment>; ex
 function current(platform: Platform) {
   const cached = latest.get(platform);
   if (cached && Date.now() < cached.expires) return cached.result;
-  const result = findAttachment(archiveName(platform)).catch((error) => {
+  const result = findAttachment(asset => asset.name === archiveName(platform)).catch((error) => {
     if (latest.get(platform)?.result === result) latest.delete(platform);
     throw error;
   });
@@ -224,13 +225,16 @@ router.get(['/assets/:releaseId/:hash', '/assets/:platform/:releaseId/:hash'], a
 
 router.get('/builds/:build.apk', async (req, res) => {
   if (!updatesEnabled()) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  if (!/^[1-9]\d{0,9}$/.test(req.params.build)) return res.sendStatus(404);
+  const latestApk = req.params.build === 'latest';
+  const filename = 'ticktock-android-' + req.params.build + '.apk';
+  if (!latestApk && !apkName.test(filename)) return res.sendStatus(404);
+  if (latestApk) res.set('Cache-Control', 'no-store');
   const connection = new AbortController();
   const disconnect = () => connection.abort();
   res.once('close', disconnect);
   try {
-    const filename = 'ticktock-android-' + req.params.build + '.apk';
-    const found = await findAttachment(filename);
+    // APK releases can differ from the latest OTA, including builds with no companion OTA.
+    const found = await findAttachment(asset => latestApk ? apkName.test(asset.name) : asset.name === filename);
     if (!found) return res.sendStatus(404);
     const headers: Record<string, string> = { 'Accept-Encoding': 'identity' };
     const range = req.get('range');
@@ -253,7 +257,7 @@ router.get('/builds/:build.apk', async (req, res) => {
       await apk.body?.cancel();
       return res.end();
     }
-    res.attachment(filename).type('application/vnd.android.package-archive');
+    res.attachment(found.asset.name).type('application/vnd.android.package-archive');
     const length = apk.headers.get('content-length');
     if (length && /^[1-9]\d*$/.test(length) && !apk.headers.get('content-encoding')) res.setHeader('Content-Length', length);
     if (req.method === 'HEAD') return res.end();

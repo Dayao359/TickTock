@@ -31,7 +31,7 @@ export class StatsService {
         }
       });
 
-      const repeatDistribution = { NONE: 0, DAILY: 0, WEEKDAY: 0, WEEKLY: 0, MONTHLY: 0, YEARLY: 0 };
+      const repeatDistribution = { NONE: 0, DAILY: 0, WEEKDAY: 0, WEEKLY: 0, MONTHLY: 0, YEARLY: 0, COMPLETION: 0 };
       tasksByRepeat.forEach((t) => {
         if (t.repeat in repeatDistribution) {
           (repeatDistribution as any)[t.repeat] = t._count.id;

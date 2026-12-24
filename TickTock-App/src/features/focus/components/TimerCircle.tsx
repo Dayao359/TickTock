@@ -2,7 +2,6 @@ import { useTranslation } from '@/shared/i18n';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { View, Text, Pressable, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useUIStore } from '@/state/ui/useUIStore';
 import TimerDigits from './TimerDigits';
@@ -61,18 +60,7 @@ export default function TimerCircle({ progress, timeLeft, status, onEditTime }: 
           disabled={status !== 'idle'} onPress={onEditTime}
           className="self-stretch items-center"
         >
-          <View className="self-stretch justify-center" style={{ paddingHorizontal: status === 'idle' ? 18 : 0 }}>
-            <TimerDigits seconds={timeLeft} fontSize={26} color={isDark ? '#F3F4F6' : '#1F2937'} />
-            {status === 'idle' && (
-              <Ionicons
-                name="create-outline"
-                size={16}
-                color="#9CA3AF"
-                allowFontScaling={false}
-                style={{ position: 'absolute', right: 0 }}
-              />
-            )}
-          </View>
+          <TimerDigits seconds={timeLeft} fontSize={26} color={isDark ? '#F3F4F6' : '#1F2937'} />
           <Text
             className="text-sm font-medium mt-1"
             style={{ color: isDark ? '#6B7280' : '#9CA3AF' }}

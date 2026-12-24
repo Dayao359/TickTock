@@ -35,13 +35,14 @@ export const useColors = () => useUIStore((s) => (s.isDark ? dark : light));
 
 export type TimerOrigin = { x: number; y: number };
 
-export function QuickTimerDialog({ title, close, editor, children, busy, source, saved }: {
+export function QuickTimerDialog({ title, close, editor, children, busy, source, saved, picker }: {
   title: string;
   close: () => void;
   source?: TimerOrigin;
   saved: boolean;
   editor?: (back: () => void) => ReactNode;
-  children: (expand: () => void) => ReactNode;
+  children: (expand: () => void, dismiss: () => void) => ReactNode;
+  picker?: { content: ReactNode; cancel: () => void };
   busy?: boolean;
 }) {
   const tr = useTranslation();
@@ -89,6 +90,7 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
   const back = () => { if (!busy) { Keyboard.dismiss(); setExpanded(false); } };
   const dismiss = () => {
     if (busy) return;
+    if (picker) return picker.cancel();
     if (expanded) back();
     else shrink();
   };
@@ -109,20 +111,21 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
       <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'}
         pointerEvents={expanded ? 'none' : 'box-none'} importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-        style={{ flex: 1, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' }}>
+        style={{ flex: 1, paddingTop: insets.top + 12, paddingBottom: editor ? insets.bottom + 12 : 0,
+          marginBottom: editor ? 0 : insets.bottom + 12, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' }}>
         <Animated.View ref={card} collapsable={false} style={[{ width: '100%', maxWidth: 360, maxHeight: '100%', backgroundColor: c.paper, borderRadius: 24, elevation: 12 }, motion]}>
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12 }}>
-            <View style={s.sheetHead}>
-              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.field, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name={editor ? 'checkmark' : 'time-outline'} size={19} color={c.accent} />
-              </View>
-              <Text accessibilityRole="header" style={[s.heading, { color: c.text, flex: 1, marginLeft: 10 }]}>{title}</Text>
+          {picker ? picker.content : <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: editor ? 16 : 18, gap: editor ? 12 : 0 }}>
+            <View style={[s.sheetHead, !editor && { paddingVertical: 0 }]}>
+              {editor ? <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.field, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="checkmark" size={19} color={c.accent} />
+              </View> : <Ionicons name="hourglass-outline" size={21} color={c.accent} />}
+              <Text accessibilityRole="header" style={[s.heading, !editor && { fontSize: 18 }, { color: c.text, flex: 1, marginLeft: 10 }]}>{title}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} disabled={busy} onPress={dismiss} style={s.close}>
                 <Ionicons name="close" size={22} color={c.muted} />
               </Pressable>
             </View>
-            {children(expand)}
-          </ScrollView>
+            {children(expand, dismiss)}
+          </ScrollView>}
         </Animated.View>
       </KeyboardAvoidingView>
       {editor && origin && <EditorExpansion active={expanded && !saved} onCollapsed={saved ? shrink : undefined}

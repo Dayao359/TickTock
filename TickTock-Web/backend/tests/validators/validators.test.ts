@@ -13,6 +13,39 @@ import {
 } from '../../src/validators/admin';
 
 describe('Task validators', () => {
+  it('validates completion timestamps and unit-specific intervals on both task endpoints', () => {
+    for (const [repeatUnit, limit] of Object.entries({ day: 365, week: 52, month: 24, year: 10 })) {
+      const data = { title: '清洗滤网', repeat: 'COMPLETION', repeatUnit };
+      for (const schema of [createTaskSchema, updateTaskSchema]) {
+        expect(schema.parse({ ...data, repeatInterval: limit })).toMatchObject({ ...data, repeatInterval: limit });
+        for (const repeatInterval of [limit + 1, 0, 1.5, '1']) {
+          expect(schema.safeParse({ ...data, repeatInterval }).success).toBe(false);
+        }
+      }
+    }
+    expect(updateTaskSchema.safeParse({ repeatUnit: 'minute' }).success).toBe(false);
+    expect(updateTaskSchema.safeParse({ completed: true, completedAt: '2026-12-21' }).success).toBe(false);
+    expect(updateTaskSchema.safeParse({ completed: false, completedAt: null }).success).toBe(true);
+    const instant = '2026-12-22T18:53:00.000Z';
+    expect(updateTaskSchema.safeParse({ completed: false, completedAt: instant }).success).toBe(false);
+    expect(updateTaskSchema.parse({ completed: true, completedAt: instant })).toEqual({ completed: true, completedAt: instant });
+  });
+
+  it('accepts schedule fields on create and update without resetting omitted preferences', () => {
+    for (const restPolicy of ['none', 'previous', 'next', 'skip']) {
+      const schedule = { restPolicy, legalWorkday: true, repeatMonth: 12 };
+      expect(createTaskSchema.parse({ title: '月报', ...schedule })).toMatchObject(schedule);
+      expect(updateTaskSchema.parse(schedule)).toEqual(schedule);
+    }
+    expect(updateTaskSchema.parse({ completed: true })).toEqual({ completed: true });
+    expect(updateTaskSchema.parse({ repeatMonth: null })).toEqual({ repeatMonth: null });
+    for (const invalid of [{ restPolicy: 'forward' }, { legalWorkday: 'true' },
+      { repeatMonth: 0 }, { repeatMonth: 13 }, { repeatMonth: 1.5 }]) {
+      expect(createTaskSchema.safeParse({ title: '月报', ...invalid }).success).toBe(false);
+      expect(updateTaskSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   describe('createTaskSchema', () => {
     it('accepts valid task', () => {
       const result = createTaskSchema.safeParse({ title: '买牛奶' });
@@ -133,6 +166,14 @@ describe('FocusSession validators', () => {
 });
 
 describe('Countdown validators', () => {
+  it('preserves annual rules and allows explicit clearing while rejecting invalid calendar fields', () => {
+    const annual = { kind: 'birthday', lunar: true, year: null, month: -6, day: 15 };
+    expect(updateCountdownSchema.parse({ annual })).toEqual({ annual });
+    expect(updateCountdownSchema.parse({ annual: null })).toEqual({ annual: null });
+    expect(updateCountdownSchema.safeParse({ annual: { ...annual, kind: 'anniversary' } }).success).toBe(false);
+    expect(updateCountdownSchema.safeParse({ annual: { ...annual, month: 0 } }).success).toBe(false);
+    expect(updateCountdownSchema.safeParse({ annual: { ...annual, lunar: false, month: 2, day: 30 } }).success).toBe(false);
+  });
   it('accepts valid countdown', () => {
     const result = createCountdownSchema.safeParse({
       title: '考试倒计时',

@@ -4,6 +4,7 @@ import { MotionModal as Modal } from './MotionWindow';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { appLocale, useTranslation } from '@/shared/i18n';
+import { dayInfo } from '@/shared/lib/workCalendar';
 import { useUIStore } from '@/state/ui/useUIStore';
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
@@ -11,6 +12,7 @@ const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 interface CalendarPickerProps {
   visible: boolean;
   selectedDate: string; // YYYY-MM-DD
+  markedDates?: string[];
   onSelect: (date: string) => void;
   onClose: () => void;
 }
@@ -30,14 +32,22 @@ function formatDate(y: number, m: number, d: number) {
 export default function CalendarPicker({
   visible,
   selectedDate,
+  markedDates,
   onSelect,
   onClose,
 }: CalendarPickerProps) {
   const tr = useTranslation();
   const dark = useUIStore(s => s.isDark);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const ink = dark ? '#E5E7EB' : '#374151';
   const muted = dark ? '#A8B4C4' : '#64748B';
+  const orange = dark ? '#FFBB77' : '#A64D0A';
+  const green = dark ? '#78D9B1' : '#157759';
+  const blue = dark ? '#9DBDFF' : '#255CC2';
+  const paper = dark ? '#1B2028' : '#FFFFFF';
+  const compact = height < 500;
+  const diameter = compact ? 26 : 30;
+  const marks = new Set(markedDates);
   const today = new Date();
   const todayStr = formatDate(today.getFullYear(), today.getMonth(), today.getDate());
 
@@ -98,26 +108,39 @@ export default function CalendarPicker({
     }
   };
 
-  const handleSelect = (dateStr: string) => {
-    onSelect(dateStr);
+  const formatMonth = new Intl.DateTimeFormat(appLocale(), { year: 'numeric', month: 'long' });
+  // Android builds may lack zh-CN locale data even when the App is in Chinese.
+  const monthLabel = (delta: number) => {
+    const month = new Date(viewYear, viewMonth + delta, 1);
+    return appLocale() === 'zh-CN' ? `${month.getFullYear()}年${month.getMonth()+1}月` : formatMonth.format(month);
   };
-
-  const monthLabel = new Intl.DateTimeFormat(appLocale(), { year: 'numeric', month: 'long' }).format(new Date(viewYear, viewMonth, 1));
+  const selected = dayInfo(selectedDate);
+  const selectedLabel = selectedDate && Number.isFinite(initial.getTime())
+    ? appLocale() === 'zh-CN'
+      ? `${initial.getMonth()+1}月${initial.getDate()}日 周${WEEKDAYS[initial.getDay()]}`
+      : new Intl.DateTimeFormat(appLocale(), { month:'short', day:'numeric', weekday:'short' }).format(initial)
+    : '';
+  const legend = { fontSize:12, color:muted };
+  const dot = { width:5, height:5, borderRadius:3, backgroundColor:blue };
+  const arrow = { width:44, height:compact ? 36 : 44 } as const;
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <Pressable
+        accessible={false}
         className="flex-1 justify-center items-center"
         style={{ backgroundColor: 'rgba(0,0,0,0.2)' }}
         onPress={onClose}
       >
-        <Pressable onPress={(e) => e.stopPropagation()}>
+        <Pressable accessible={false} onPress={(e) => e.stopPropagation()}>
           <Animated.View
             entering={FadeIn.duration(200)}
-            className="bg-white rounded-3xl p-5"
+            className="rounded-3xl"
             style={{
-              width: Math.min(320, width - 32),
-              backgroundColor: dark ? '#1B2028' : '#FFFFFF',
+              width: Math.min(348, width - 24),
+              paddingHorizontal: 13,
+              paddingVertical: compact ? 4 : 12,
+              backgroundColor: paper,
               shadowColor: '#000',
               shadowOffset: { width: 0, height: 8 },
               shadowOpacity: 0.12,
@@ -126,12 +149,14 @@ export default function CalendarPicker({
             }}
           >
             {/* Header */}
-            <View className="flex-row justify-between items-center mb-4">
-              <Pressable onPress={goToPrevMonth} className="p-1">
+            <View className="flex-row justify-between items-center">
+              <Pressable accessibilityRole="button" accessibilityLabel={monthLabel(-1)}
+                onPress={goToPrevMonth} style={arrow} className="items-center justify-center">
                 <Ionicons name="chevron-back" size={20} color={ink} />
               </Pressable>
-              <Text className="text-base font-bold" style={{ color: ink }}>{monthLabel}</Text>
-              <Pressable onPress={goToNextMonth} className="p-1">
+              <Text className="text-base font-bold" style={{ color: ink }}>{monthLabel(0)}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={monthLabel(1)}
+                onPress={goToNextMonth} style={arrow} className="items-center justify-center">
                 <Ionicons name="chevron-forward" size={20} color={ink} />
               </Pressable>
             </View>
@@ -150,34 +175,63 @@ export default function CalendarPicker({
               {calendarDays.map((item, idx) => {
                 const isSelected = item.dateStr === selectedDate;
                 const isToday = item.dateStr === todayStr && !isSelected;
+                const info = dayInfo(item.dateStr);
+                const marked = marks.has(item.dateStr);
+                const mark = info.makeup ? tr('班') : info.holiday ? tr('休') : '';
+                const status = info.makeup ? tr('补班') : info.holiday ? tr(info.holiday) + ' ' + tr('放假') : '';
+                const numberColor = !item.isCurrentMonth || !info.working ? muted : ink;
 
                 return (
                   <Pressable
                     key={idx}
-                    onPress={() => handleSelect(item.dateStr)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={[item.dateStr, status, marked && tr('后续日期')].filter(Boolean).join(' ')}
+                    onPress={() => onSelect(item.dateStr)}
                     className="items-center justify-center"
-                    style={{ width: '14.28%', height: 40 }}
+                    style={{ width: '14.28%', height: compact ? 35 : 46 }}
                   >
                     <View
-                      className={`w-9 h-9 rounded-full items-center justify-center ${
+                      style={{ width:diameter, height:diameter }}
+                      className={`rounded-full items-center justify-center ${
                         isSelected ? 'bg-blue-600' : isToday ? (dark ? 'bg-blue-950' : 'bg-blue-50') : ''
                       }`}
                     >
                       <Text
+                        maxFontSizeMultiplier={1.3}
                         className={`text-sm ${isSelected || isToday ? 'font-bold' : ''}`}
-                        style={{ color: isSelected ? '#FFFFFF' : isToday ? (dark ? '#93B4FF' : '#2563EB') : item.isCurrentMonth ? ink : muted }}
+                        style={{ color: isSelected ? '#FFFFFF' : isToday ? blue : numberColor,
+                          opacity: !item.isCurrentMonth && !isSelected && !isToday ? 0.62 : 1 }}
                       >
                         {item.day}
                       </Text>
                     </View>
+                    {!!mark && <Text maxFontSizeMultiplier={1.1} style={{
+                      position:'absolute', top:0, right:0, fontSize:10, lineHeight:12, includeFontPadding:false,
+                      color:info.makeup ? orange : green, fontWeight:'600', backgroundColor:paper, borderRadius:4,
+                    }}>{mark}</Text>}
+                    {marked && <View style={{ ...dot, position:'absolute', bottom:compact ? 0 : 1 }}/>}
                   </Pressable>
                 );
               })}
             </View>
 
             {/* Footer */}
-            <View className="flex-row justify-end mt-3">
-              <Pressable onPress={onClose} className="px-4 py-2 rounded-xl">
+            <View style={{flexDirection:'row', alignItems:'center', justifyContent:'center', flexWrap:'wrap',
+              columnGap:16, rowGap:4, marginVertical:compact ? 2 : 10}}>
+              <Text style={legend}><Text style={{color:orange,fontWeight:'600'}}>{tr('班')}</Text> {tr('补班')}</Text>
+              <Text style={legend}><Text style={{color:green,fontWeight:'600'}}>{tr('休')}</Text> {tr('放假')}</Text>
+              {!!marks.size && <View style={{flexDirection:'row',alignItems:'center',gap:5}}>
+                <View style={dot}/><Text style={legend}>{tr('后续日期')}</Text>
+              </View>}
+            </View>
+            <View className="flex-row items-center" style={{paddingLeft:8}}>
+              <Text style={{flex:1,color:muted,fontSize:13}}>
+                {selectedLabel}
+                {selected.makeup ? ' · '+tr('补班') : selected.holiday ? ' · '+tr(selected.holiday) : ''}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={onClose} className="px-4 justify-center rounded-xl"
+                style={{minHeight:compact ? 36 : 44}}>
                 <Text style={{ color: muted }}>{tr("取消")}</Text>
               </Pressable>
             </View>

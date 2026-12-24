@@ -8,6 +8,43 @@ function generateId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function completionToggle(
+  set: Parameters<WorkspaceSlice<TaskSlice>>[0],
+  get: Parameters<WorkspaceSlice<TaskSlice>>[1],
+): TaskSlice['toggleComplete'] {
+  const pending = new Set<string>();
+  return async (id) => {
+    const task = get().tasks.find((item) => item.id === id);
+    if (!task || pending.has(id)) return;
+    pending.add(id);
+    const completed = !task.completed;
+    const completedAt = completed ? new Date().toISOString() : null;
+    const byCompletion = task.repeat === 'completion';
+    set(state => ({
+      tasks: state.tasks.map(item => item.id === id ? { ...item, completed, completedAt } : item),
+    }));
+    try {
+      const response = await tasksApi.update(id, byCompletion ? { completed, completedAt } : { completed });
+      if (!response.success) throw Error(tr('任务未保存'));
+      if (response.data?.repeatUndo || response.data?.repeatUnavailable) {
+        // The workspace also runs headlessly for widget clicks, without a mounted UI.
+        const { showToast }: typeof import('@/shared/components/ui/Toast') = require('@/shared/components/ui/Toast');
+        if (response.data.repeatUnavailable) showToast(tr('任务已完成，当前日历中没有可用的下期日期'), 'warning');
+        else showToast(tr(response.data.repeatUndo === 'removed' ? '已撤销下一期任务' : '下一期已有变更，已保留'));
+      }
+      if (byCompletion || (completed && task.repeat !== 'none')) await get().reloadData();
+    } catch (error) {
+      console.error('更新失败:', error);
+      set(state => ({
+        tasks: state.tasks.map(item => item.id === id && item.completed === completed
+          ? { ...item, completed: task.completed, completedAt: task.completedAt } : item),
+      }));
+    } finally {
+      pending.delete(id);
+    }
+  };
+}
+
 export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
   tasks: [],
 
@@ -15,8 +52,11 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
     try {
       const response = await tasksApi.create({
         title, groupId: groupId || null,
-        ...(details && { ...details, priority: details.priority.toUpperCase() as Uppercase<Priority> }),
-        ...(details?.repeat && { repeat: details.repeat.toUpperCase() }),
+        ...(details && {
+          ...details,
+          priority: details.priority.toUpperCase() as Uppercase<Priority>,
+          repeat: details.repeat?.toUpperCase() as Uppercase<Task['repeat']> | undefined,
+        }),
       });
       if (!response.success) return null;
       const task = normalizeTask(response.data);
@@ -142,26 +182,7 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
     }
   },
 
-  toggleComplete: async (id) => {
-    const task = get().tasks.find((item) => item.id === id);
-    if (!task) return;
-    const completed = !task.completed;
-    set((state) => ({
-      tasks: state.tasks.map((item) => (item.id === id ? { ...item, completed } : item)),
-    }));
-    try {
-      const response = await tasksApi.update(id, { completed });
-      if (!response.success) throw Error(tr("任务未保存"));
-      if (completed && task.repeat !== 'none') await get().reloadData();
-    } catch (error) {
-      console.error('更新失败:', error);
-      set((state) => ({
-        tasks: state.tasks.map((item) =>
-          item.id === id ? { ...item, completed: !completed } : item,
-        ),
-      }));
-    }
-  },
+  toggleComplete: completionToggle(set, get),
 
   togglePin: async (id) => {
     const task = get().tasks.find((item) => item.id === id);

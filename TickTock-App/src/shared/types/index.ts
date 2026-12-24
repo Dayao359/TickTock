@@ -1,8 +1,10 @@
+import type { RepeatUnit, RestPolicy } from '@/shared/lib/taskSchedule';
+
 /** 优先级 */
 export type Priority = 'high' | 'medium' | 'low' | 'none';
 
 /** 重复规则 */
-export type RepeatRule = 'none' | 'daily' | 'weekday' | 'weekly' | 'monthly' | 'yearly';
+export type RepeatRule = 'none' | 'daily' | 'weekday' | 'weekly' | 'monthly' | 'yearly' | 'completion';
 
 /** 子任务 */
 export interface SubTask {
@@ -11,12 +13,22 @@ export interface SubTask {
   completed: boolean;
 }
 
+/** Original calendar date. Negative months denote leap months in the lunar calendar. */
+export interface AnnualDate {
+  kind: 'birthday' | 'anniversary';
+  lunar: boolean;
+  year: number | null;
+  month: number;
+  day: number;
+}
+
 /** 倒计时事件 */
 export interface CountdownEvent {
   id: string;
   title: string;
   targetDate: string;
   color: string;
+  annual?: AnnualDate | null;
 }
 
 /** 任务 */
@@ -29,6 +41,7 @@ export interface Task {
   group: string;
   groupId: string | null;
   completed: boolean;
+  completedAt?: string | null;
   deleted: boolean;
   pinned: boolean;
   subtasks: SubTask[];
@@ -38,6 +51,11 @@ export interface Task {
   repeat: RepeatRule;
   repeatDays?: number; // Sunday = bit 0; zero follows the due date's weekday.
   repeatAnchor?: number | null;
+  repeatMonth?: number | null; // Original month for yearly rules, before shifting the due date.
+  repeatInterval?: number;
+  repeatUnit?: RepeatUnit;
+  legalWorkday?: boolean;
+  restPolicy?: RestPolicy;
   scheduleZone?: string | null;
   createdAt: string;
   deletedAt?: string;

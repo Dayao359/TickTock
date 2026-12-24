@@ -28,6 +28,7 @@ type RowProps = DropdownControls & {
 type Props = RowProps & {
   options: DropdownOption[];
   menuWidth?: number;
+  fitOptions?: boolean;
 };
 
 export function DropdownRow({
@@ -80,7 +81,7 @@ export function DropdownRow({
   );
 }
 
-export default function SettingsDropdown({ options, menuWidth, ...row }: Props) {
+export default function SettingsDropdown({ options, menuWidth, fitOptions, ...row }: Props) {
   const dark = useUIStore((s) => s.isDark);
   const ink = dark ? '#F3F4F6' : '#1F2937';
   return <DropdownRow {...row}>
@@ -91,6 +92,7 @@ export default function SettingsDropdown({ options, menuWidth, ...row }: Props) 
           count={options.length}
           onClose={row.onClose}
           preferredWidth={menuWidth}
+          fitOptions={fitOptions}
         >
           {(height) =>
             options.map((option) => {

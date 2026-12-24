@@ -3,7 +3,8 @@ import type { StateCreator } from 'zustand';
 import type { AppNotification, Task, TaskGroup } from '@/shared/types';
 
 export type TaskCreateDetails = Pick<Task, 'content' | 'date' | 'priority' | 'tags' | 'attachments'>
-  & Partial<Pick<Task, 'repeat' | 'repeatDays' | 'repeatAnchor' | 'scheduleZone' | 'reminder'>>;
+  & Partial<Pick<Task, 'repeat' | 'repeatDays' | 'repeatAnchor' | 'repeatMonth' |
+    'repeatInterval' | 'repeatUnit' | 'legalWorkday' | 'restPolicy' | 'scheduleZone' | 'reminder'>>;
 
 export interface TaskSlice {
   tasks: Task[];
@@ -25,8 +26,12 @@ export interface TaskSlice {
   reorderTasks: (orderedIds: string[]) => void;
 }
 
+export type ListNameOwner = { localId: string } | { accountId: string };
+
 export interface GroupSlice {
   groups: TaskGroup[];
+  defaultListName: string | null;
+  loadDefaultListName: (owner: ListNameOwner) => Promise<void>;
   addGroup: (label: string, color?: string) => Promise<boolean>;
   renameGroup: (id: string, label: string) => Promise<void>;
   updateGroupColor: (id: string, color: string) => Promise<void>;

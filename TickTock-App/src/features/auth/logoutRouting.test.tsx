@@ -13,6 +13,7 @@ jest.mock('@/features/auth/api/authApi', () => ({ authApi: { logout: jest.fn().m
 jest.mock('@/features/local/database', () => ({ setMode: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/shared/hooks/useSocket', () => ({ useSocket: jest.fn() }));
 jest.mock('@/features/settings/components/UpdateOverlay', () => () => null);
+jest.mock('@/features/settings/components/StartupUpdate', () => () => null);
 jest.mock('@/features/local/reminders', () => ({ reconcileReminders: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/features/local/timer', () => ({ readTimer: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/features/focus/accountTimer', () => ({

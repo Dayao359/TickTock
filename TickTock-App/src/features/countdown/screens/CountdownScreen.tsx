@@ -3,7 +3,7 @@ import { showDialog } from '@/shared/components/ui/AppDialog';
 import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { useState, useCallback, useMemo } from 'react';
-import { View, Text, ScrollView, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import { AppState, View, Text, ScrollView, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
 import { hourglassSections, SectionPager } from '@/shared/components/navigation/SectionPager';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -11,11 +11,12 @@ import { TimerAddButton, countdownCreateBoundary, type TimerOrigin } from '../co
 import CountdownCard from '@/features/countdown/components/CountdownCard';
 import { deleteCountdown, refreshCountdowns, useCountdownEvents } from '../countdownEvents';
 import { showToast } from '@/shared/components/ui/Toast';
-import type { CountdownEvent } from '@/shared/types';
+import type { AnnualDate, CountdownEvent } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
 import HabitCards from '../components/HabitCards';
 import { useAuthStore } from '@/state/auth/useAuthStore';
 import { CountdownEditor, type CountdownInitial } from './NewCountdown';
+import { currentDay, occurrence } from '../annualDate';
 
 export default function CountdownScreen() {
   const tr = useTranslation();
@@ -27,9 +28,23 @@ export default function CountdownScreen() {
   const { width } = useWindowDimensions();
   const memory = useScrollMemory('countdowns');
   const stored = useCountdownEvents(s => s.events);
-  const events = useMemo(() => [...(stored ?? [])].sort((a, b) => Date.parse(a.targetDate) - Date.parse(b.targetDate)), [stored]);
+  const [today, setToday] = useState(currentDay);
+  useFocusEffect(useCallback(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refreshDay = () => {
+      clearTimeout(timer);
+      setToday(currentDay());
+      const now = new Date();
+      timer = setTimeout(refreshDay, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime() + 100);
+    };
+    refreshDay();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') refreshDay(); });
+    return () => { clearTimeout(timer); subscription.remove(); };
+  }, []));
+  const events = useMemo(() => (stored ?? []).map(event => ({ event, next: occurrence(event, today) }))
+    .sort((a, b) => a.next.day.localeCompare(b.next.day) || a.next.time.localeCompare(b.next.time)), [stored, today]);
   const [refreshing, setRefreshing] = useState(false);
-  const [dialog, setDialog] = useState<{ source?: TimerOrigin; initial?: CountdownInitial }>();
+  const [dialog, setDialog] = useState<{ source?: TimerOrigin; initial?: CountdownInitial & { annual?: AnnualDate | null } }>();
 
   useFocusEffect(useCallback(() => {
     if (editor !== 'open') return;
@@ -82,7 +97,7 @@ export default function CountdownScreen() {
           pointerEvents={section === '倒计时' ? 'auto' : 'none'}>
           <ScrollView {...memory}
             className="flex-1"
-            contentContainerStyle={{ paddingBottom: 96 }}
+            contentContainerStyle={{ paddingBottom: 106 }}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           >
             {events.length === 0 ? (
@@ -92,13 +107,14 @@ export default function CountdownScreen() {
               </View>
             ) : (
               <View className="px-4 pt-4" style={{ gap: 10 }}>
-                {events.map((event) => (
+                {events.map(({ event, next }) => (
                   <CountdownCard
                     key={event.id}
                     countdown={event}
+                    next={next}
                     onDelete={() => handleDelete(event)}
                     onEdit={source => setDialog({ source, initial: {
-                      editId: event.id, title: event.title, date: event.targetDate, color: event.color,
+                      editId: event.id, title: event.title, date: event.targetDate, color: event.color, annual: event.annual,
                     } })}
                   />
                 ))}

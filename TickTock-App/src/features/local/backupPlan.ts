@@ -13,6 +13,7 @@ function fingerprint(kind: Kind, value: Value) {
     delete fields.order;
     delete fields.deletedAt;
     delete fields.reminderFired;
+    delete fields.repeatPristine;
     delete fields.sourceId;
     fields.subtasks = (fields.subtasks as { title: string; completed: boolean }[]).map(s => [s.title, s.completed]);
   } else if (kind === 'habits') {

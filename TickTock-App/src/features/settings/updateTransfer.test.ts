@@ -1,6 +1,6 @@
 import * as mobileUpdates from './mobileUpdates';
 import { apkTransfer, downloadRelease, restartWithUpdate, type ApkStatus } from './mobileUpdates';
-import { backgroundDownload, cancelDownload, installDownloadedApk, refreshApk, resumeUpdate, startApk, startUpdate, useApkTransfer, useUpdateTransfer, viewDownload } from './updateTransfer';
+import { backgroundDownload, cancelDownload, installDownloadedApk, isUpdateBusy, refreshApk, resumeUpdate, startApk, startUpdate, useApkTransfer, useUpdateTransfer, viewDownload } from './updateTransfer';
 
 jest.mock('./mobileUpdates', () => ({
   __esModule: true,
@@ -104,4 +104,107 @@ it('recovers a system download after a cold start without opening the installer'
   expect(useUpdateTransfer.getState().display).toBe('background');
   expect(useApkTransfer.getState().status.phase).toBe('ready');
   expect(native.installApk).not.toHaveBeenCalled();
+});
+
+it('shares one download lookup between launch and settings before deciding to start a transfer', async () => {
+  let finish!: (value: ApkStatus) => void;
+  native.apkStatus.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const first = refreshApk();
+  const next = refreshApk();
+  const manual = startUpdate();
+  const launch = startApk(16);
+  expect(next).toBe(first);
+  finish({ phase: 'download', build: 16, bytes: 5 });
+  await Promise.all([first, next, manual, launch]);
+  expect(isUpdateBusy()).toBe(true);
+  expect(native.apkStatus).toHaveBeenCalledTimes(1);
+  expect(native.startApk).not.toHaveBeenCalled();
+  expect(downloadRelease).not.toHaveBeenCalled();
+  expect(useUpdateTransfer.getState().display).toBe('background');
+});
+
+it('prevents double taps or concurrent OTA starts while the native APK job is starting or running', async () => {
+  let finish!: () => void;
+  native.startApk.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  native.apkStatus.mockResolvedValueOnce({ phase: 'download' });
+  const launch = startApk(16);
+  expect(isUpdateBusy()).toBe(true);
+  await Promise.all([startApk(16), startUpdate()]);
+  finish();
+  await launch;
+  await Promise.all([startApk(16), startUpdate()]);
+  expect(native.startApk).toHaveBeenCalledTimes(1);
+  expect(downloadRelease).not.toHaveBeenCalled();
+  expect(useApkTransfer.getState().status).toMatchObject({ phase: 'download', build: 16 });
+});
+
+it('blocks APK starts until a foreground OTA has finished and leaves failed downloads retryable', async () => {
+  let reject!: () => void;
+  jest.mocked(downloadRelease).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  const launch = startUpdate();
+  await Promise.all([startApk(16), startUpdate()]);
+  expect(native.startApk).not.toHaveBeenCalled();
+  expect(downloadRelease).toHaveBeenCalledTimes(1);
+  reject();
+  await launch;
+  expect(useUpdateTransfer.getState()).toMatchObject({ phase: 'failed', retryDownload: true });
+  expect(isUpdateBusy()).toBe(false);
+});
+
+it('preserves the requested build across failures, and does not repeat an installation on foreground changes', async () => {
+  native.apkStatus.mockResolvedValueOnce({ phase: 'failed' });
+  await startApk(16);
+  expect(useApkTransfer.getState()).toMatchObject({ status: { phase: 'failed', build: 16 }, retry: 'download' });
+  native.apkStatus.mockResolvedValue({ phase: 'ready', build: 16, pendingInstall: true });
+  native.installApk.mockResolvedValueOnce(true);
+  await startApk(16);
+  await refreshApk();
+  expect(native.installApk).toHaveBeenCalledTimes(1);
+  expect(useApkTransfer.getState()).toMatchObject({ status: { phase: 'ready' }, retry: null, error: '' });
+  expect(isUpdateBusy()).toBe(false);
+});
+
+it('allows installation after permission was granted and skips the second download', async () => {
+  native.apkStatus.mockResolvedValue({ phase: 'ready', build: 16, pendingInstall: true });
+  native.installApk.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await refreshApk();
+  expect(isUpdateBusy()).toBe(false);
+  await Promise.all([startApk(16), startApk(16), installDownloadedApk()]);
+  expect(native.installApk).toHaveBeenCalledTimes(1);
+  expect(useApkTransfer.getState().retry).toBe('install');
+  await refreshApk();
+  expect(native.installApk).toHaveBeenCalledTimes(1);
+  await installDownloadedApk();
+  expect(useApkTransfer.getState().retry).toBeNull();
+  expect(native.installApk).toHaveBeenCalledTimes(2);
+  expect(native.startApk).not.toHaveBeenCalled();
+});
+
+it.each(['failed', 'idle', 'ready'] as const)('offers the correct action when the installer fails and APK state is %s', async phase => {
+  native.apkStatus.mockResolvedValueOnce({ phase: 'ready', build: 16 }).mockResolvedValueOnce({ phase, build: 16 });
+  native.installApk.mockRejectedValueOnce(new Error('verification'));
+  await startApk(16);
+  expect(useApkTransfer.getState()).toMatchObject({
+    status: { build: 16, phase: phase === 'ready' ? 'ready' : 'failed' },
+    retry: phase === 'ready' ? 'install' : 'download',
+  });
+  expect(isUpdateBusy()).toBe(false);
+});
+
+it('does not install when the native download completes while being cancelled', async () => {
+  native.apkStatus.mockResolvedValueOnce({ phase: 'download' }).mockResolvedValueOnce({ phase: 'ready' });
+  native.cancelApk!.mockResolvedValueOnce(false);
+  await startApk(16);
+  await cancelDownload(true);
+  expect(native.installApk).not.toHaveBeenCalled();
+  expect(useApkTransfer.getState().status).toMatchObject({ phase: 'ready', build: 16 });
+});
+
+it('recovers native failures silently until an explicit retry', async () => {
+  native.apkStatus.mockResolvedValueOnce({ phase: 'failed', build: 16 });
+  await refreshApk();
+  expect(useApkTransfer.getState().retry).toBeNull();
+  native.startApk.mockRejectedValueOnce(new Error('offline'));
+  await expect(startApk(16)).rejects.toThrow('offline');
+  expect(isUpdateBusy()).toBe(false);
 });

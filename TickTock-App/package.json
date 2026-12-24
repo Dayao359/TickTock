@@ -58,6 +58,7 @@
     "expo-sqlite": "~55.0.10",
     "expo-status-bar": "~55.0.4",
     "expo-updates": "~55.0.12",
+    "lunar-typescript": "1.8.8",
     "nativewind": "^4.2.2",
     "patch-package": "8.0.1",
     "react": "19.2.0",
@@ -112,9 +113,7 @@
     "query-string": {
       "decode-uri-component": "0.5.1"
     },
-    "css-select": {
-      "css-what": "8.1.0"
-    },
+    "css-select": "7.0.0",
     "glob": "14.0.9",
     "minimatch@>=7 <11.0.8": "11.0.13",
     "babel-plugin-istanbul": {
@@ -124,6 +123,9 @@
     "metro-config": "0.83.8",
     "chromium-edge-launcher": {
       "rimraf": "6.1.4"
-    }
+    },
+    "parse5@7": "8.1.1",
+    "semver@6": "6.3.2",
+    "semver@7": "7.8.6"
   }
 }

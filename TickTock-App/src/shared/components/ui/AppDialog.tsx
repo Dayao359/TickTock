@@ -7,6 +7,7 @@ import { useUIStore } from '@/state/ui/useUIStore';
 type Button = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
 type Dialog = { title: string; message?: string; buttons: Button[] };
 const useDialogs = create<{ queue: Dialog[] }>(() => ({ queue: [] }));
+export const hasAppDialog = () => useDialogs.getState().queue.length > 0;
 
 export function showDialog(title: string, message?: string, buttons: Button[] = [{ text: tr("确定") }]) {
   useDialogs.setState(({ queue }) => ({ queue: [...queue, { title, message, buttons }] }));

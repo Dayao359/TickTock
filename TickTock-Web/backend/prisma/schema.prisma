@@ -55,11 +55,19 @@ model Task {
   date          String? // 'YYYY-MM-DD'
   priority      Priority   @default(NONE)
   completed     Boolean    @default(false)
+  completedAt   DateTime?
   deleted       Boolean    @default(false)
   pinned        Boolean    @default(false)
   repeat        RepeatRule @default(NONE)
+  repeatInterval Int       @default(7)
+  repeatUnit    String     @default("day") @db.VarChar(5)
+  repeatPristine Boolean   @default(false)
+  repeatChildId String?    // Cloud id of the next local occurrence, when linked to a phone.
   repeatDays    Int        @default(0)
   repeatAnchor  Int?
+  repeatMonth   Int?
+  legalWorkday  Boolean    @default(false)
+  restPolicy    String     @default("none") @db.VarChar(8)
   scheduleZone  String?
   reminder      String? // ISO datetime
   reminderFired Boolean    @default(false)
@@ -176,6 +184,7 @@ model CountdownEvent {
   id         String @id @default(cuid())
   title      String @db.VarChar(200)
   targetDate String // ISO date
+  annual     Json? // Original birthday or anniversary, independent of the next occurrence
   color      String
   userId     String
   user       User   @relation(fields: [userId], references: [id])
@@ -292,6 +301,7 @@ enum RepeatRule {
   WEEKLY
   MONTHLY
   YEARLY
+  COMPLETION
 }
 
 enum AnnouncementStatus {

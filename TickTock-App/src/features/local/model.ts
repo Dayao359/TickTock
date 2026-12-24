@@ -1,5 +1,7 @@
 import { t as tr } from '@/shared/i18n';
 import { z } from 'zod';
+import { annualSchema } from '../countdown/annualSchema';
+import { completionLimits } from '@/shared/lib/taskSchedule';
 export const uuid = z.string().uuid();
 export const imageId = z.string().regex(/^tt-image:[a-f0-9]{64}$/);
 export const profileSchema = z.object({
@@ -15,9 +17,15 @@ export const taskSchema = z.object({
   content: z.string().max(10000).default(''),
   date: day.or(z.literal('')).default(''),
   priority: z.enum(['HIGH', 'MEDIUM', 'LOW', 'NONE']).default('NONE'),
-  repeat: z.enum(['NONE', 'DAILY', 'WEEKDAY', 'WEEKLY', 'MONTHLY', 'YEARLY']).default('NONE'),
+  repeat: z.enum(['NONE', 'DAILY', 'WEEKDAY', 'WEEKLY', 'MONTHLY', 'YEARLY', 'COMPLETION']).default('NONE'),
   repeatDays: z.number().int().min(0).max(127).default(0),
   repeatAnchor: z.number().int().min(1).max(31).nullable().default(null),
+  repeatMonth: z.number().int().min(1).max(12).nullable().default(null),
+  repeatInterval: z.number().int().min(1).max(365).default(7),
+  repeatUnit: z.enum(['day', 'week', 'month', 'year']).default('day'),
+  repeatPristine: z.boolean().optional(),
+  legalWorkday: z.boolean().default(false),
+  restPolicy: z.enum(['none', 'previous', 'next', 'skip']).default('none'),
   scheduleZone: z.string().max(80).refine(v => {
     try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; }
   }).nullable().default(null),
@@ -29,6 +37,7 @@ export const taskSchema = z.object({
   attachments: z.array(imageId).default([]),
   reminder: z.string().nullable().default(null),
   completed: z.boolean().default(false),
+  completedAt: date.nullable().default(null),
   deleted: z.boolean().default(false),
   pinned: z.boolean().default(false),
   reminderFired: z.boolean().default(false),
@@ -36,7 +45,7 @@ export const taskSchema = z.object({
   deletedAt: date.nullable().default(null),
   createdAt: date,
   order: z.number().int().nonnegative().optional(),
-});
+}).refine(task => task.repeatInterval <= completionLimits[task.repeatUnit], { path: ['repeatInterval'] });
 export const habitSchema = z.object({
   name: z.string().min(1).max(80),
   color: z.string().regex(/^#[\da-f]{6}$/i),
@@ -78,6 +87,7 @@ export const schemas = {
   'countdown-events': z.object({
     title: z.string().min(1).max(200),
     targetDate: z.string().min(1),
+    annual: annualSchema.nullish(),
     color: z.string().max(20),
   }),
   habits: habitSchema,
@@ -110,6 +120,7 @@ export const recordSchema = z
   });
 export type LocalRecord = z.infer<typeof recordSchema>;
 export const prefsSchema = z.object({
+  defaultListName: z.string().trim().min(1).max(50).optional(),
   theme: z.enum(['system', 'light', 'dark']).optional(),
   startPage: z.enum(['tasks', 'matrix', 'focus', 'countdown', 'stats']).optional(),
   taskStart: z.enum(['today', 'done', 'lists', 'trash']).optional(),

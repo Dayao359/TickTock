@@ -1,9 +1,9 @@
 import { useTranslation } from '@/shared/i18n';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { FloatingTabBar, type GlassTabItem } from 'react-native-liquid-tabs';
 import { requireOptionalNativeModule } from 'expo';
-import { Platform } from 'react-native';
+import { AppState, Keyboard, Platform } from 'react-native';
 import { impactAsync, ImpactFeedbackStyle } from 'expo-haptics';
 import { useUIStore } from '@/state/ui/useUIStore';
 import type { BottomTabsProps } from './BottomTabs';
@@ -77,10 +77,43 @@ export default function BottomTabs({
 }: BottomTabsProps) {
   const tr = useTranslation();
   const isDark = useUIStore((s) => s.isDark);
+  const [surfaceKey, setSurfaceKey] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    // The glass background can survive a pause while the Skia icons and labels
+    // lose their surface. Rebuild only the bar after Android resumes drawing.
+    let active = AppState.currentState === 'active';
+    let needsRefresh = AppState.currentState === 'background';
+    let frame: number | undefined;
+    const refresh = () => {
+      if (!active || !needsRefresh || frame !== undefined || Keyboard.isVisible()) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        if (!active || Keyboard.isVisible()) return;
+        needsRefresh = false;
+        setSurfaceKey(key => key + 1);
+      });
+    };
+    const subscription = AppState.addEventListener('change', state => {
+      active = state === 'active';
+      if (state === 'background') {
+        needsRefresh = true;
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
+      } else if (active) refresh();
+    });
+    const keyboard = Keyboard.addListener('keyboardDidHide', refresh);
+    return () => {
+      subscription.remove();
+      keyboard.remove();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, []);
   const localizedItems = useMemo(() => items.map(item => ({ ...item, label: tr(item.label) })), [tr]);
   const select = useCallback((index: number) => onTabPress(items[index].key), [onTabPress]);
   return (
     <NativeTabBar
+      key={surfaceKey}
       items={localizedItems}
       activeIndex={items.findIndex((item) => item.key === activeTab)}
       onChange={select}

@@ -3,6 +3,7 @@ import { fromByteArray } from 'base64-js';
 import { randomUUID } from 'expo-crypto';
 import { workspaceGeneration } from './context';
 import { apiClient } from '@/shared/api/client';
+import { assertSchedulesSupported } from '@/features/tasks/api/workCalendar';
 import type { ApiResponse } from '@/shared/api/types';
 import { backupSchema, pictures, type Backup, type LocalRecord, type Profile } from './model';
 import { planImport, type ImportMode } from './backupPlan';
@@ -42,6 +43,7 @@ export async function importAccount(backup: Backup, accountId: string, email: st
   validateBackup(backup);
   const current = await snapshot(accountId);
   const plan = planImport(backup.records, current.records, mode);
+  await assertSchedulesSupported(plan.records);
   const needed = new Set(pictures(null, plan.records));
   for (const pic of backup.images) {
     if (!needed.has(pic.id)) continue;

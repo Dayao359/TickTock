@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { act, fireEventAsync, render, waitFor } from '@testing-library/react-native';
 import { TaskEditor, type TaskCreationInput } from './TaskDetailScreen';
+import TaskScheduleDialog from '../components/TaskScheduleDialog';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { tasksApi } from '@/features/tasks/api/tasksApi';
 import { pickImage, uploadImage } from '@/shared/lib/imagePicker';
@@ -14,6 +15,14 @@ import DirectTaskRoute from '../../../../app/task/[id]';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 jest.mock('@/shared/components/ui/CalendarPicker', () => () => null);
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true, default: { View: jest.requireActual('react-native').View },
+  FadeIn: { duration: () => undefined },
+}));
+jest.mock('@/features/tasks/api/workCalendar', () => ({
+  assertScheduleSupported: jest.fn().mockResolvedValue(undefined),
+  needsWorkCalendar: jest.fn().mockReturnValue(false),
+}));
 // The test renderer has no native menu window or measured coordinates.
 jest.mock('@/shared/components/ui/AnchoredMenu', () => ({
   MenuHost: ({ children }: { children: React.ReactNode }) => children,
@@ -99,6 +108,144 @@ test('the new-task draft retains selected weekdays and reminder when returning f
   expect((fields?.repeatDays ?? 0) & 8).toBe(8);
   const reminder = new Date(fields!.reminder!);
   expect([reminder.getHours(),reminder.getMinutes()]).toEqual([17,30]);
+});
+
+async function scheduleEditor(date: string, rule: string) {
+  const creation = React.createRef<TaskCreationInput>();
+  const screen = render(<TaskEditor id="new" onBack={jest.fn()} initialDate={date} creationInput={creation}/>);
+  const choose = async (label: string, name: string) => {
+    await fireEventAsync.press(screen.getByLabelText(label));
+    await fireEventAsync.press(screen.getByRole('radio', {name}));
+  };
+  await fireEventAsync.press(screen.getByText('重复与提醒'));
+  await choose('重复频率',rule);
+  return { screen, choose, details: () => creation.current?.()?.details };
+}
+
+test('completion preview adjusts only the next task and survives closing the draft schedule', async () => {
+  const {screen, choose, details} = await scheduleEditor('2027-02-04', '完成后重复');
+  expect(screen.getByLabelText('完成后间隔')).toHaveAccessibilityValue({text:'7 天'});
+  expect(screen.getByText('2月11日')).toBeTruthy();
+  await choose('遇休息日', '顺延至下一个工作日');
+  expect(screen.getByText('2月14日')).toBeTruthy();
+  expect(screen.getByText('2月11日逢春节，已顺延至工作日')).toBeTruthy();
+  await fireEventAsync.press(screen.getByText('日期预览'));
+  expect(screen.queryByText('下次截止')).toBeNull();
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(() => expect(details()).toMatchObject({
+    date:'2027-02-04', repeat:'completion', repeatInterval:7, repeatUnit:'day', restPolicy:'next',
+  }));
+  await fireEventAsync.press(screen.getByText('重复与提醒'));
+  expect(screen.getByText('2月14日')).toBeTruthy();
+  await choose('遇休息日', '跳过本次');
+  expect(screen.getByText('2月18日')).toBeTruthy();
+  expect(screen.getByText('2月11日 起跳过 1 期')).toBeTruthy();
+});
+
+test('completion wheels cancel or commit both columns and preserve the reminder', async () => {
+  const {screen, choose, details} = await scheduleEditor('2099-01-31', '完成后重复');
+  await fireEventAsync.press(screen.getByLabelText('完成后间隔'));
+  await fireEventAsync.press(screen.getByLabelText('间隔单位 周'));
+  await fireEventAsync.press(screen.getByText('取消'));
+  expect(screen.getByLabelText('完成后间隔')).toHaveAccessibilityValue({text:'7 天'});
+  await fireEventAsync.press(screen.getByLabelText('完成后间隔'));
+  await fireEventAsync.press(screen.getByLabelText('间隔单位 个月'));
+  await fireEventAsync.press(screen.getByLabelText('间隔数值 6'));
+  await fireEventAsync.press(screen.getByText('确定'));
+  expect(screen.getByText('7月31日')).toBeTruthy();
+  await fireEventAsync(screen.getByLabelText('到点提醒'), 'valueChange', true);
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(() => expect(details()).toMatchObject({
+    date:'2099-01-31', repeat:'completion', repeatInterval:6, repeatUnit:'month',
+  }));
+  expect(screen.getByText('完成后 6 个月 · 09:00')).toBeTruthy();
+  await fireEventAsync.press(screen.getByText('重复与提醒'));
+  expect(screen.getByLabelText('完成后间隔')).toHaveAccessibilityValue({text:'6 个月'});
+  await choose('重复频率', '每天');
+  expect(screen.queryByLabelText('完成后间隔')).toBeNull();
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(() => expect(details()).toMatchObject({ repeat:'daily', restPolicy:'none' }));
+});
+
+test('completion skip with no eligible workday explains why saving is disabled', async () => {
+  const {screen, choose} = await scheduleEditor('2099-01-03', '完成后重复');
+  await choose('遇休息日', '跳过本次');
+  expect(screen.getByText('暂无可用工作日，请更换间隔或休息日规则')).toBeTruthy();
+  expect(screen.getByText('保存时间安排')).toBeDisabled();
+  await choose('遇休息日', '正常执行');
+  expect(screen.getByText('保存时间安排')).toBeEnabled();
+});
+
+test('an undated task can repeat after completion without acquiring a first due date', async () => {
+  const save = jest.fn();
+  const screen = render(<TaskScheduleDialog date="" title="保养" close={jest.fn()} save={save}
+    value={{ repeat:'none', reminder:'', scheduleZone:'Asia/Shanghai' }} />);
+  await fireEventAsync.press(screen.getByLabelText('重复频率'));
+  await fireEventAsync.press(screen.getByRole('radio', {name:'完成后重复'}));
+  expect(screen.getByText('假设完成')).toBeTruthy();
+  expect(screen.queryByText('0月0日')).toBeNull();
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({
+    repeat:'completion', repeatInterval:7, repeatUnit:'day',
+  }), '');
+});
+
+test('a completed task shows the actual day in its schedule zone even if it was early', async () => {
+  const screen = render(<TaskScheduleDialog date="2027-02-09" title="保养" close={jest.fn()} save={jest.fn()}
+    value={{ repeat:'completion', reminder:'', scheduleZone:'Asia/Shanghai' }}
+    completedAt="2027-02-03T16:10:00Z" />);
+  expect(screen.getByText('实际完成')).toBeTruthy();
+  expect(screen.getByText('2月4日')).toBeTruthy();
+  expect(screen.getByText('2月11日')).toBeTruthy();
+  expect(screen.queryByText('2月16日')).toBeNull();
+});
+
+test.each([
+  ['仅本次保留','2027-02-08'],
+  ['顺延至 2月14日','2027-02-14'],
+])('legal workday on a holiday requires a decision: %s', async (choice,expected) => {
+  const {screen, details} = await scheduleEditor('2027-02-08','工作日');
+  await fireEventAsync(screen.getByLabelText('跟随法定调休'),'valueChange',true);
+  expect(screen.getByText('保存时间安排')).toBeDisabled();
+  await fireEventAsync.press(screen.getByText(choice));
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(()=>expect(details()).toMatchObject({date:expected,repeat:'weekday',legalWorkday:true}));
+});
+
+test.each([
+  ['每周','顺延至下一个工作日','2026-10-05','2026-10-08','next',null,null],
+  ['每月','提前至上一个工作日','2026-02-16','2026-02-14','previous',16,null],
+  ['每月','跳过本次','2026-02-16','2026-03-16','skip',16,null],
+  ['每年','提前至上一个工作日','2026-10-01','2026-09-30','previous',1,10],
+] as const)('%s – %s retains its repeating anchor and adjusted due date',async (rule,choice,date,expected,restPolicy,repeatAnchor,repeatMonth)=>{
+  const {screen,choose,details} = await scheduleEditor(date,rule);
+  await choose('遇休息日',choice);
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(()=>expect(details()).toMatchObject({date:expected,restPolicy,repeatAnchor,repeatMonth}));
+  await fireEventAsync.press(screen.getByText('重复与提醒'));
+  expect(screen.getByLabelText('遇休息日')).toHaveAccessibilityValue({text:choice});
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  await waitFor(()=>expect(details()?.date).toBe(expected));
+});
+
+test('changing a deferred annual occurrence to previous keeps the same year',async()=>{
+  const {screen, choose, details} = await scheduleEditor('2026-10-01','每年');
+  await choose('遇休息日','顺延至下一个工作日');
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  expect(details()?.date).toBe('2026-10-08');
+  await fireEventAsync.press(screen.getByText('重复与提醒'));
+  await choose('遇休息日','提前至上一个工作日');
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  expect(details()).toMatchObject({date:'2026-09-30',repeatAnchor:1,repeatMonth:10});
+});
+
+test('monthly picker keeps the 31st even in a short month',async()=>{
+  const {screen, details} = await scheduleEditor('2027-02-12','每月');
+  await fireEventAsync.press(screen.getByLabelText('重复日期'));
+  await fireEventAsync.press(screen.getByLabelText('每月31日'));
+  expect(screen.getByText('3月31日')).toBeTruthy();
+  await fireEventAsync.press(screen.getByText('保存时间安排'));
+  expect(details()).toMatchObject({date:'2027-02-28',repeatAnchor:31});
 });
 
 test('an unlinked picture can be retried without picking again; failed removal keeps the attachment', async () => {

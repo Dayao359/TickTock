@@ -1,8 +1,9 @@
 import { useTranslation } from '@/shared/i18n';
 import { workspaceGeneration } from '@/features/local/context';
+import { assertScheduleSupported } from '../api/workCalendar';
 import TaskScheduleDialog, { scheduleText, type Schedule } from '../components/TaskScheduleDialog';
 import type { TaskCreateDetails } from '@/state/workspace/types';
-import { shiftReminder } from '@/shared/lib/taskSchedule';
+import { nextDueDate, shiftReminder } from '@/shared/lib/taskSchedule';
 import TaskPriorityDropdown from '../components/TaskPriorityDropdown';
 import SettingsDropdown from '@/features/settings/components/SettingsDropdown';
 import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
@@ -46,6 +47,27 @@ export default function TaskDetailScreen() {
 }
 
 type TaskDraft = { title: string; date: string; priority: Priority };
+function taskSchedule(task?: Task): Schedule {
+  return {
+    repeat: task?.repeat ?? 'none', repeatDays: task?.repeatDays ?? 0, repeatAnchor: task?.repeatAnchor ?? null,
+    repeatMonth: task?.repeatMonth ?? null, restPolicy: task?.restPolicy ?? 'none', legalWorkday: !!task?.legalWorkday,
+    repeatInterval: task?.repeatInterval ?? 7, repeatUnit: task?.repeatUnit ?? 'day',
+    scheduleZone: task?.scheduleZone ?? null, reminder: task?.reminder ?? '',
+  };
+}
+
+function followingDates(start: string, value: Schedule) {
+  const result: string[] = [];
+  if (value.repeat === 'none' || value.repeat === 'completion') return result;
+  let after = start;
+  for (let i = 0; i < 3; i++) {
+    const next = nextDueDate(start, value.repeat, after, value.repeatDays, value.repeatAnchor || Number(start.slice(8)), value);
+    if (!next) break;
+    result.push(next);
+    after = next;
+  }
+  return result;
+}
 export type TaskCreationInput = () => {
   groupId: string | null;
   details: TaskCreateDetails;
@@ -61,7 +83,7 @@ interface EditorProps {
   initialDate?: string;
   draft?: TaskDraft & { change: (values: Partial<TaskDraft>) => void };
   creationInput?: Ref<TaskCreationInput>;
-  onCreated?: () => void;
+  onCreated?: (task: Task) => void;
 }
 
 export function EmbeddedTaskEditor(props: Omit<EditorProps, 'onBack'>) {
@@ -108,6 +130,7 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
   const inputClass = isDark ? 'bg-gray-700 text-gray-100' : 'bg-gray-50 text-gray-700';
 
   const groups = useWorkspaceStore((s) => s.groups);
+  const defaultName = useWorkspaceStore(s => s.defaultListName) ?? tr('默认清单');
   const { addTask, updateTask, softDeleteTask, addSubtask, toggleSubtask, deleteSubtask } = useWorkspaceStore.getState();
   const taskId = task?.id;
 
@@ -122,14 +145,13 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
   const priority = draft?.priority ?? storedPriority;
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [scheduleDraft, setScheduleDraft] = useState<Schedule & { date: string }>(() => ({
-    date, repeat: task?.repeat ?? 'none', repeatDays: task?.repeatDays ?? 0, repeatAnchor: task?.repeatAnchor ?? null,
-    scheduleZone: task?.scheduleZone ?? null, reminder: task?.reminder ?? '',
-  }));
+  const [pendingDate, setPendingDate] = useState<string | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState<Schedule & { date: string }>(() => ({date, ...taskSchedule(task)}));
   const schedule = useMemo<Schedule>(() => {
     const { date: original, ...value } = scheduleDraft;
     if (original === date) return value;
-    return { ...value, repeatAnchor: null, reminder: shiftReminder(value.reminder, original, date, value.scheduleZone) ?? '' };
+    const reminder = original && date ? shiftReminder(value.reminder, original, date, value.scheduleZone) : value.reminder;
+    return { ...value, repeatAnchor: null, repeatMonth: null, reminder: reminder ?? '' };
   }, [scheduleDraft, date]);
   const setTitle = (value: string) => draft ? draft.change({ title: value }) : setStoredTitle(value);
   const setDate = (value: string) => draft ? draft.change({ date: value }) : setStoredDate(value);
@@ -243,10 +265,7 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
       title: task.title.trim(), content: task.content,
       priority: QUADRANT_TO_PRIORITY[getTaskQuadrantKey(task)],
       date: task.date, tags: getVisibleTaskTags(task.tags), groupId: task.groupId ?? null,
-      schedule: {
-        repeat: task.repeat ?? 'none', repeatDays: task.repeatDays ?? 0, repeatAnchor: task.repeatAnchor ?? null,
-        scheduleZone: task.scheduleZone ?? null, reminder: task.reminder ?? '',
-      },
+      schedule: taskSchedule(task),
     };
     if (JSON.stringify(fields) === JSON.stringify(next)) return;
     persisted.current = next;
@@ -283,17 +302,25 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
         }
         return;
       }
+      try {
+        await assertScheduleSupported(input.details);
+      } catch (error) {
+        showDialog(tr('提示'), error instanceof Error ? error.message : tr('创建失败，请重试'));
+        return;
+      }
+      if (!mounted.current || workspaceGeneration !== editorEpoch) return;
       const newTask = await addTask(title.trim(), input.groupId, input.details);
       if (!mounted.current) return;
       if (newTask) {
         Keyboard.dismiss();
-        (onCreated ?? onBack)();
+        if (onCreated) onCreated(newTask);
+        else onBack();
       } else showToast(tr("创建失败，请重试"), 'error');
     } finally {
       submitting.current = false;
       if (mounted.current) setSaving(false);
     }
-  }, [tr, title, taskId, getCreationInput, addTask, onBack, onCreated, flush]);
+  }, [tr, title, taskId, getCreationInput, addTask, onBack, onCreated, flush, editorEpoch]);
 
   const handleDelete = useCallback(() => {
     if (!task) return;
@@ -317,9 +344,14 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
   }, [addSubtask, task, newSubtaskTitle]);
 
   const handleDateSelect = (selectedDate: string) => {
-    setDate(selectedDate);
     setShowDatePicker(false);
+    if (selectedDate !== date && schedule.repeat !== 'completion' &&
+        (schedule.legalWorkday || (schedule.restPolicy && schedule.restPolicy !== 'none'))) {
+      setPendingDate(selectedDate);
+      setScheduleOpen(true);
+    } else setDate(selectedDate);
   };
+  const closeSchedule = () => { setScheduleOpen(false); setPendingDate(null); };
 
   const handleAddTag = () => {
     const tag = tagInput.trim();
@@ -424,11 +456,14 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
             <Text style={{color:accent,flexShrink:1,maxWidth:'55%',textAlign:'right'}}>{scheduleText(schedule,date,tr)}</Text>
             <Ionicons name="chevron-forward" size={16} color={ink}/>
           </Pressable>
-          {scheduleOpen && <TaskScheduleDialog value={schedule} date={date} title={title.trim()} close={()=>setScheduleOpen(false)}
-            save={value=>{setScheduleDraft({...value,date});setScheduleOpen(false);}}/>}
+          {scheduleOpen && <TaskScheduleDialog draft={isNew} dateEdited={!!pendingDate} date={pendingDate ?? date} title={title.trim()} close={closeSchedule}
+            completedAt={task?.completed ? task.completedAt : null}
+            value={pendingDate ? {...schedule, repeatAnchor:null, repeatMonth:null, reminder:shiftReminder(schedule.reminder,date,pendingDate,schedule.scheduleZone) ?? ''} : schedule}
+            save={(value,due)=>{setDate(due);setScheduleDraft({...value,date:due});closeSchedule();}}/>}
           {showDatePicker && <CalendarPicker
             visible
             selectedDate={date}
+            markedDates={followingDates(date,schedule)}
             onSelect={handleDateSelect}
             onClose={() => setShowDatePicker(false)}
           />}
@@ -531,17 +566,17 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
             </View>
           )}
 
-          {groups.length > 0 && <SettingsDropdown title={tr("分组")} edgeAligned
-            value={groups.find(group => group.id === groupId)?.label ?? tr("无分组")}
+          <SettingsDropdown title={tr("分组")} edgeAligned
+            value={groups.find(group => group.id === groupId)?.label ?? defaultName}
             open={groupOpen} onOpen={() => setGroupOpen(true)} onClose={() => setGroupOpen(false)}
             options={[
-              { key: 'ungrouped', label: tr("无分组"), icon: 'folder-open-outline', checked: !groupId, onSelect: () => setGroupId(null) },
+              { key: 'ungrouped', label: defaultName, icon: 'folder-open-outline', checked: !groupId, onSelect: () => setGroupId(null) },
               ...groups.map(group => ({
                 key: group.id, label: group.label, icon: 'folder-outline' as const,
                 checked: groupId === group.id, onSelect: () => setGroupId(group.id),
               })),
             ]}
-          />}
+          />
         </View>
         {task && !task.deleted && <View style={section}>
           <TaskFocusDetails key={task.id} taskId={task.id} completed={task.completed} />

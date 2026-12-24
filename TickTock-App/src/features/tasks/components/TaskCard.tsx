@@ -6,7 +6,9 @@ import { GlassActions, useCardWiggle, type GlassActionsHandle, type GlassItem } 
 import Transition from 'react-native-screen-transitions';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Task } from '@/shared/types';
+import { getTodayStr } from '@/shared/lib/taskUtils';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { CompletingCheck, CompletingTitle } from './AgendaCompletion';
 
 // Use the same responder system as the checkbox and delete button inside the card.
 const TaskCardBoundary = Transition.createBoundaryComponent(Pressable);
@@ -42,11 +44,13 @@ interface TaskCardProps {
   flat?: boolean;
   boundaryId?: string;
   metadataRowHeight?: number;
+  today?: string;
   onDelete?: (id: string) => void;
   showDeleteButton?: boolean;
   onAction?: (action: TaskAction, task: Task) => void;
   allowBatch?: boolean;
   allowFocus?: boolean;
+  completing?: boolean;
 }
 
 export default memo(function TaskCard({
@@ -59,16 +63,26 @@ export default memo(function TaskCard({
   flat = false,
   boundaryId,
   metadataRowHeight,
+  today = getTodayStr(),
   onAction,
   allowBatch,
   allowFocus,
+  completing = false,
 }: TaskCardProps) {
   const tr = useTranslation();
   const Card = boundaryId ? TaskCardBoundary : Pressable;
   const choosing = selected !== undefined;
   const checked = selected ?? task.completed;
+  const checkbox = (
+    <Ionicons
+      name={checked ? 'checkbox' : 'square-outline'}
+      size={22}
+      style={metadataRowHeight === undefined ? undefined : styles.checkboxIcon}
+      color={checked ? (choosing ? '#3B82F6' : '#22C55E') : '#9CA3AF'}
+    />
+  );
   const isOverdue =
-    task.date && !task.completed && task.date < new Date().toISOString().slice(0, 10);
+    task.date && !task.completed && task.date < today;
   const dateDisplay = task.date ? task.date.slice(5) : null; // MM-DD
   const centerTitle = metadataRowHeight !== undefined && !dateDisplay;
   const priority = PRIORITY_CONFIG[task.priority];
@@ -108,7 +122,7 @@ export default memo(function TaskCard({
           styles.card,
           !flat && styles.raised,
           {
-            backgroundColor: task.completed
+            backgroundColor: task.completed && !completing
               ? isDark
                 ? '#1a1f2e'
                 : '#F9FAFB'
@@ -132,12 +146,7 @@ export default memo(function TaskCard({
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className={metadataRowHeight === undefined ? 'mt-0.5' : 'self-center'}
         >
-          <Ionicons
-            name={checked ? 'checkbox' : 'square-outline'}
-            size={22}
-            style={metadataRowHeight === undefined ? undefined : styles.checkboxIcon}
-            color={checked ? (choosing ? '#3B82F6' : '#22C55E') : '#9CA3AF'}
-          />
+          {completing ? <CompletingCheck>{checkbox}</CompletingCheck> : checkbox}
         </Pressable>
 
         {/* Content */}
@@ -145,13 +154,15 @@ export default memo(function TaskCard({
           className={centerTitle ? 'flex-1 min-w-0 flex-row items-center gap-2' : 'flex-1 min-w-0'}
           style={centerTitle ? { paddingVertical: (metadataRowHeight + metadataGap) / 2 } : undefined}
         >
-          <Text
-            className={`shrink text-base font-medium ${task.completed ? 'line-through' : ''}`}
-            style={{ color: task.completed ? '#9CA3AF' : isDark ? '#E5E7EB' : '#1F2937' }}
-            numberOfLines={1}
-          >
-            {task.title}
-          </Text>
+          {completing ? <CompletingTitle title={task.title} dark={isDark} /> : (
+            <Text
+              className={`shrink text-base font-medium ${task.completed ? 'line-through' : ''}`}
+              style={{ color: task.completed ? '#9CA3AF' : isDark ? '#E5E7EB' : '#1F2937' }}
+              numberOfLines={1}
+            >
+              {task.title}
+            </Text>
+          )}
 
           {centerTitle ? priorityBadge : (
             <View

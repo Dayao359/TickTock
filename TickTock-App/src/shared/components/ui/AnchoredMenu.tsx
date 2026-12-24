@@ -62,11 +62,13 @@ export function AnchoredMenu({
   glass = false,
   preferredWidth,
   scroll = true,
+  fitOptions = false,
 }: {
   inline?: boolean;
   glass?: boolean;
   preferredWidth?: number;
   scroll?: boolean;
+  fitOptions?: boolean;
   anchor: MenuAnchor;
   count: number;
   onClose: () => void;
@@ -80,7 +82,8 @@ export function AnchoredMenu({
   const below = height - inset.bottom - 12 - anchor.bottom;
   const above = anchor.top - inset.top - 12;
   const minimum = scroll ? 48 : Math.min(rowHeight * 3, height - inset.top - inset.bottom - 24);
-  const menuHeight = Math.min(count * rowHeight + 12, Math.max(minimum, Math.max(above, below) - 5));
+  const available = fitOptions ? height - inset.top - inset.bottom - 24 : Math.max(above, below) - 5;
+  const menuHeight = Math.min(count * rowHeight + 12, Math.max(minimum, available));
   const proposedTop =
     below >= menuHeight + 5 || below >= above ? anchor.bottom + 5 : anchor.top - menuHeight - 5;
   const top = Math.max(inset.top + 8, Math.min(proposedTop, height - inset.bottom - menuHeight - 8));

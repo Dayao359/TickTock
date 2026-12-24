@@ -19,6 +19,7 @@ import { useSocket } from '@/shared/hooks/useSocket';
 
 import { mobileUpdatesEnabled } from '@/features/settings/mobileUpdates';
 import UpdateOverlay from '@/features/settings/components/UpdateOverlay';
+import StartupUpdate from '@/features/settings/components/StartupUpdate';
 import TodayWidgetSync from '@/features/widget/TodayWidgetSync';
 import WidgetNavigationBridge from '@/features/widget/WidgetNavigationBridge';
 import { WindowRefreshRateHint } from '@/shared/components/ui/MotionWindow';
@@ -37,7 +38,7 @@ function SocketWatcher() {
 
 export default function RootLayout() {
   const tr = useTranslation();
-  const { isAuthenticated, localId, loading, verifySession, user, privacyAccepted, serverRevision } = useAuthStore();
+  const { isAuthenticated, localId, loading, verifySession, user, privacyAccepted, serverRevision, syncPending } = useAuthStore();
   const accountEmail = localId || (isAuthenticated ? user?.email : undefined);
   const checkedUpdate=useRef(false);
   useEffect(()=>{if(mobileUpdatesEnabled&&!__DEV__&&Platform.OS==='ios'&&isAuthenticated&&!localId&&!checkedUpdate.current){
@@ -46,7 +47,21 @@ export default function RootLayout() {
     return()=>{active=false;};
   }},[isAuthenticated,localId]);
   const hasWorkspace = privacyAccepted && (isAuthenticated || !!localId);
+  useEffect(() => {
+    if (hasWorkspace) {
+      void import('@/features/tasks/api/workCalendar').then(m => m.refreshWorkCalendar()).catch(() => undefined);
+    }
+  }, [hasWorkspace, localId, serverRevision]);
   const reloadData = useWorkspaceStore((s) => s.reloadData);
+  const loadDefaultListName = useWorkspaceStore(s => s.loadDefaultListName);
+  const accountId = user?.id || user?.email;
+  useEffect(() => {
+    const owner = localId ? { localId } : accountId ? { accountId } : null;
+    if (!hasWorkspace || !owner) return;
+    void loadDefaultListName(owner).catch(() => {
+      // Keep the translated default if device preferences are unavailable.
+    });
+  }, [hasWorkspace, localId, accountId, loadDefaultListName]);
   const hydrated=useWorkspaceStore(s=>s.hydrated);
   const tasks=useWorkspaceStore(s=>s.tasks);
   const reminderOwner = taskReminderOwner(localId, isAuthenticated ? user?.id || user?.email : null);
@@ -148,6 +163,7 @@ export default function RootLayout() {
             </Stack.Protected>
           </Stack>}
           {hasWorkspace && mobileUpdatesEnabled && <UpdateOverlay />}
+          {mobileUpdatesEnabled && Platform.OS === 'android' && <StartupUpdate enabled={hasWorkspace && !loading && !syncPending} />}
           <AppDialog />
           <WindowRefreshRateHint />
         </ToastProvider>

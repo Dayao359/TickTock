@@ -25,7 +25,7 @@ RUN npm run build:admin
 
 FROM dependencies AS customer-builder
 ARG VITE_SOURCE_URL
-COPY backend/src/utils/taskSchedule.ts ./backend/src/utils/taskSchedule.ts
+COPY backend/src/utils/taskSchedule.ts backend/src/utils/workCalendar.ts ./backend/src/utils/
 COPY deployment/keycloak/themes/ticktock/login/resources/css/mobile-login.css ./deployment/keycloak/themes/ticktock/login/resources/css/mobile-login.css
 COPY frontend/UacLogin.tsx frontend/userSession.ts frontend/endpoints.ts frontend/SourceLink.tsx ./frontend/
 COPY frontend/customer ./frontend/customer

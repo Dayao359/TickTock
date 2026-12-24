@@ -1,3 +1,4 @@
+import { FeedbackLinks } from './FeedbackLinks';
 import { showDialog } from '@/shared/components/ui/AppDialog';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -5,6 +6,7 @@ import {
   Platform,
   BackHandler,
   Dimensions,
+  useWindowDimensions,
   Linking,
   Pressable,
   ScrollView,
@@ -57,6 +59,7 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
   const tr = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const user = useAuthStore((state) => state.user);
   const localId = useAuthStore(s=>s.localId);
   const logout = useAuthStore((state) => state.logout);
@@ -181,7 +184,7 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
   ];
   const otherItems: SettingsMenuItem[] = [
     { icon: 'share-outline', label: tr("分享"), onPress: () => void handleShare() },
-    ...(SUPPORT_EMAIL ? [{ icon: 'chatbubble-ellipses-outline' as const, label: tr("反馈"), onPress: () => setShowFeedback(true) }] : []),
+    { icon: 'chatbubble-ellipses-outline', label: tr("意见反馈"), onPress: () => setShowFeedback(true) },
   ];
 
   return (
@@ -244,37 +247,40 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
         </ScrollView>
       </Animated.View>
       <BottomSheet isOpen={showFeedback} onClose={() => setShowFeedback(false)}>
-        <View className="pt-2 pb-6">
+        <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - 160) }} contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}>
           <Text
             className="text-lg font-bold mb-4"
             style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}
           >
-            {tr("反馈")}
+            {tr("意见反馈")}
           </Text>
-          <Text className="text-sm mb-1" style={{ color: isDark ? '#9CA3AF' : '#64748B' }}>
-            {tr("反馈邮箱")}
-          </Text>
-          <Text
-            selectable
-            className="text-base mb-5"
-            style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}
-          >
-            {SUPPORT_EMAIL}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tr("打开邮箱")}
-            className="rounded-2xl flex-row items-center justify-center py-3.5 bg-blue-600"
-            onPress={() =>
-              Linking.openURL(
-                'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent(tr("TickTock 反馈")),
-              ).catch(() => showToast(tr("请长按邮箱地址复制到邮件应用"), 'info'))
-            }
-          >
-            <Ionicons name="mail-outline" size={18} color="#fff" />
-            <Text className="ml-2 font-semibold text-white">{tr("打开邮箱")}</Text>
-          </Pressable>
-        </View>
+          <FeedbackLinks isDark={isDark} />
+          {!!SUPPORT_EMAIL && <>
+            <Text className="text-sm mb-1" style={{ color: isDark ? '#9CA3AF' : '#64748B' }}>
+              {tr("反馈邮箱")}
+            </Text>
+            <Text
+              selectable
+              className="text-base mb-5"
+              style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}
+            >
+              {SUPPORT_EMAIL}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tr("打开邮箱")}
+              className="rounded-2xl flex-row items-center justify-center py-3.5 bg-blue-600"
+              onPress={() =>
+                Linking.openURL(
+                  'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent(tr("TickTock 反馈")),
+                ).catch(() => showToast(tr("请长按邮箱地址复制到邮件应用"), 'info'))
+              }
+            >
+              <Ionicons name="mail-outline" size={18} color="#fff" />
+              <Text className="ml-2 font-semibold text-white">{tr("打开邮箱")}</Text>
+            </Pressable>
+          </>}
+        </ScrollView>
       </BottomSheet>
       <BottomSheet isOpen={showAbout} onClose={() => setShowAbout(false)}>
         <Text style={{ color: isDark ? '#F3F4F6' : '#1F2937' }} className="text-lg font-bold mt-2">

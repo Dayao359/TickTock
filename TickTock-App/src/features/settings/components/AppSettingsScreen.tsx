@@ -1,3 +1,4 @@
+import { FeedbackLinks } from './FeedbackLinks';
 import { useTranslation } from '@/shared/i18n';
 import { startUpdate, startApk, installDownloadedApk, resumeUpdate, useApkTransfer, useUpdateTransfer, viewDownload } from '../updateTransfer';
 import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
@@ -221,6 +222,10 @@ export default function AppSettingsScreen() {
           {apk.phase === 'failed' && !apkError && (
             <Text style={{ color: '#C23434', padding: 12 }}>{tr("安装包下载中断，请重新下载。")}</Text>
           )}
+          <Text accessibilityRole="header" style={headingStyle}>{tr("意见反馈")}</Text>
+          <View className="px-4 py-3" style={groupStyle}>
+            <FeedbackLinks isDark={isDark} />
+          </View>
         </ScrollView>
       </SettingsPage>
     </MenuHost>

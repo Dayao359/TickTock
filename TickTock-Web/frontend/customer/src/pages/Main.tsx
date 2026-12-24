@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback';
 import { WorkspaceSettings } from '../mobile/MobileSettings';
 import { useState, useCallback } from 'react';
 import NavRail from '../components/NavRail';
@@ -82,9 +83,10 @@ export default function Main() {
       case 'countdown':
         return <CountdownTimer />;
       case 'settings':
-        return profileId ? <section className="p-8"><h1 className="text-xl font-semibold mb-4">本地设置</h1>
+        return profileId ? <section className="h-full overflow-y-auto p-8"><h1 className="text-xl font-semibold mb-4">本地设置</h1>
           <Link className="text-primary" to="/local-users">管理本地档案与启动方式</Link>
-          <WorkspaceSettings dataOnly /></section> : <Settings />;
+          <WorkspaceSettings dataOnly />
+          <Feedback /></section> : <Settings />;
       case 'habits':
         return <section className="pc-habits"><h1>习惯打卡</h1><MobileHabits /></section>;
       case 'statistics':

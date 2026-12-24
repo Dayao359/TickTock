@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback';
 import { WorkspaceSettings } from '../mobile/MobileSettings';
 import { type ChangeEvent, useState, useEffect, useRef, startTransition } from 'react';
 import { motion } from 'motion/react';
@@ -368,6 +369,7 @@ export default function Settings({ passwordOnly = false }: { passwordOnly?: bool
             </label>
           </div>
         </motion.div>
+        <Feedback />
         </>}
       </div>
     </div>

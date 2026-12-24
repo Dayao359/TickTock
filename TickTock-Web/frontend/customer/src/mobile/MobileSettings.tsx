@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback';
 import SourceLink from '../../../SourceLink';
 import { accountKey } from '../../../endpoints';
 import { useBackupHistory } from '../components/BackupHistory';
@@ -174,6 +175,8 @@ export function WorkspaceSettings({ initialData = false, dataOnly = false }: { i
         width={252} expanded={popup === 'data'} toggle={() => open('data')} close={close} disabled={busy} options={dataOptions} />
     </div>
     {history.dialog}
+    {!dataOnly && <><h3>{tr('意见反馈')}</h3>
+    <div className="drawer-pref-group"><Feedback compact tr={tr} /></div></>}
     <input ref={input} type="file" hidden accept=".json,application/json" aria-label={tr('导入备份文件')} onChange={e => {
       const file = e.target.files?.[0]; e.target.value = '';
       if (file) void run(() => chooseFile(file));

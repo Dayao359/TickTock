@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback';
 import { accountKey } from '../../../endpoints';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Privacy from './Privacy';
@@ -17,7 +18,7 @@ import './drawer.css';
 export type DrawerView = 'menu' | 'profile' | 'password' | 'settings' | 'data' | 'theme' | 'language' | 'about' | 'feedback' | 'share' | 'privacy' | 'logout';
 const labels: Record<DrawerView, string> = {
   privacy: '隐私政策', menu: '侧边栏', profile: '编辑资料', password: '修改密码', settings: '设置', data: '设置',
-  theme: '选择主题', language: '选择语言', about: '关于', feedback: '反馈', share: '分享', logout: '退出登录',
+  theme: '选择主题', language: '选择语言', about: '关于', feedback: '意见反馈', share: '分享', logout: '退出登录',
 };
 const themes = [
   { key: 'light', icon: 'sunny', label: '浅色模式', detail: '始终使用浅色外观' },
@@ -148,7 +149,7 @@ export function SettingsDrawer({ view, open, back }: { view?: DrawerView; open: 
       </Group>
       <Group title="其他">
         <Row icon="share-outline" label="分享" onClick={() => void share()} />
-        {feedbackEmail && <Row icon="chatbubble-ellipses-outline" label="反馈" onClick={() => select('feedback')} />}
+        <Row icon="chatbubble-ellipses-outline" label="意见反馈" onClick={() => select('feedback')} />
       </Group>
       <footer><button className="drawer-card drawer-logout" onClick={() => select('logout')}><DrawerIcon name="log-out-outline" />{tr('退出登录')}</button>
         <small>TickTock v{version}</small>
@@ -178,8 +179,10 @@ export function SettingsDrawer({ view, open, back }: { view?: DrawerView; open: 
         {sheet === 'about' && <>
           <div className="drawer-about"><i><DrawerIcon name="time-outline" size={40} /></i><strong>TickTock</strong><small>v{version}</small><p>{tr('专注效率，掌控时间')}</p></div>
           <button className="drawer-policy" onClick={() => select('privacy')}><DrawerIcon name="document-text-outline" />{tr('隐私政策')}<DrawerIcon name="chevron-forward" size={18} /></button>
+          <button className="drawer-policy" onClick={() => select('feedback')}><DrawerIcon name="chatbubble-ellipses-outline" />{tr('意见反馈')}<DrawerIcon name="chevron-forward" size={18} /></button>
           <p className="drawer-copyright">© 2025 TickTock</p>
         </>}
+        {sheet === 'feedback' && <Feedback tr={tr} compact />}
         {sheet === 'feedback' && feedbackEmail && <><small>{tr('反馈邮箱')}</small><p className="drawer-address">{feedbackEmail}</p>
           <a className="drawer-primary" href={'mailto:' + feedbackEmail + '?subject=' + encodeURIComponent(tr('TickTock 反馈'))}><DrawerIcon name="mail-outline" size={18} />{tr('打开邮箱')}</a></>}
         {sheet === 'share' && <><p className="drawer-address">{siteUrl}</p><button className="drawer-primary" onClick={async () => {

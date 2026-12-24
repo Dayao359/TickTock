@@ -1,0 +1,21 @@
+name: 功能建议 · Feature request
+description: 哪一步可以更方便？ / Suggest an improvement.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先[搜索已有议题](https://github.com/Dayao359/TickTock/issues)。内容公开，请勿上传个人信息、密钥、令牌、备份或未经遮挡的截图。漏洞请按 [SECURITY.md](https://github.com/Dayao359/TickTock/blob/main/SECURITY.md) 私下报告。
+
+        [Search existing issues](https://github.com/Dayao359/TickTock/issues) first. This form is public. Omit personal data, secrets, backups and unredacted screenshots. Report vulnerabilities privately via [SECURITY.md](https://github.com/Dayao359/TickTock/blob/main/SECURITY.md).
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想完成什么？ / What are you trying to do?
+      description: 说说使用场景和遇到的不便。 / Describe the situation and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望怎样改进？ / How could this work better?
+      description: 有想法就写，没有也可以留空。 / Optional. A rough idea is enough.

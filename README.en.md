@@ -32,6 +32,13 @@
 </p>
 
 <p align="center">
+  <strong>Community &amp; feedback</strong>　<a href="https://github.com/Dayao359/TickTock/issues/new?template=feature.yml">Request a feature</a> ·
+  <a href="https://github.com/Dayao359/TickTock/issues/new?template=bug.yml">Report a bug</a> ·
+  <a href="https://github.com/Dayao359/TickTock/issues">Browse issues</a> ·
+  <a href="SECURITY.md">Report a vulnerability privately</a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/desktop-dark.png">
     <img src=".github/readme/desktop.png" width="100%" alt="Desktop web app showing lists, a reading group outline, tags and subtasks">

@@ -32,6 +32,13 @@
 </p>
 
 <p align="center">
+  <strong>交流与反馈</strong>　<a href="https://github.com/Dayao359/TickTock/issues/new?template=feature.yml">功能建议</a> ·
+  <a href="https://github.com/Dayao359/TickTock/issues/new?template=bug.yml">Bug 反馈</a> ·
+  <a href="https://github.com/Dayao359/TickTock/issues">查看已有议题</a> ·
+  <a href="SECURITY.md">私下报告漏洞</a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/desktop-dark.png">
     <img src=".github/readme/desktop.png" width="100%" alt="桌面网页版显示分类清单、读书会提纲、标签和子任务">

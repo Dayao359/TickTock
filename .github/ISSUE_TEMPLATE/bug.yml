@@ -1,0 +1,28 @@
+name: Bug 反馈 · Bug report
+description: 告诉我们如何重现问题。 / Explain how to reproduce a problem.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先[搜索已有议题](https://github.com/Dayao359/TickTock/issues)。内容公开，请勿上传个人信息、密钥、令牌、备份或未经遮挡的截图。漏洞请按 [SECURITY.md](https://github.com/Dayao359/TickTock/blob/main/SECURITY.md) 私下报告。
+
+        [Search existing issues](https://github.com/Dayao359/TickTock/issues) first. This form is public. Omit personal data, secrets, backups and unredacted screenshots. Report vulnerabilities privately via [SECURITY.md](https://github.com/Dayao359/TickTock/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: 使用环境 / Environment
+      placeholder: Android 1.1.1 · 本地模式 / Chrome · self-hosted
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么遇到的？ / Steps to reproduce
+      description: 从哪个页面开始，做了哪些操作？ / Which screen did you start on and what did you do?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果 / Expected and actual results
+      description: 本来应该发生什么？实际看到了什么？ / What did you expect and what happened instead?
+    validations:
+      required: true

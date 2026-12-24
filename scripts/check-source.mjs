@@ -16,7 +16,7 @@ const entries = git('ls-files', '-s', '-z').split('\0').filter(Boolean);
 const blocked = /(^|\/)(\.codex(-tmp)?|\.playwright-mcp|\.claude|\.idea|\.expo|node_modules|build|dist|coverage|\.git|commercial|private-edition|private-extension|AndroidSigning|secrets|backups|build-artifacts|\.npmrc|local\.properties|credentials\.json|google-services\.json|GoogleService-Info\.plist)(\/|$)/i;
 const binary = /\.(p12|jks|keystore|key|pem|pfx|p8|mobileprovision|apk|aab|ipa|bak|har|log|dump|tsbuildinfo|7z|rar|tgz|sqlite\d*|db|zip|tar(\.gz)?)$/i;
 const env = /(^|[/.])env(rc)?($|\.)/i;
-const roots = /^(?:TickTock-(?:Web|App)\/|\.github\/workflows\/|\.github\/readme\/(?:desktop(?:-dark)?|tasks|focus|habits)\.png$|licenses\/|scripts\/|(?:\.gitignore|\.gitattributes|LICENSE|README(?:\.en)?\.md|SECURITY\.md|CONTRIBUTING\.md|RELEASE\.md|THIRD_PARTY_NOTICES\.md)$)/;
+const roots = /^(?:TickTock-(?:Web|App)\/|\.github\/workflows\/|\.github\/ISSUE_TEMPLATE\/(?:feature|bug)\.yml$|\.github\/readme\/(?:desktop(?:-dark)?|tasks|focus|habits)\.png$|licenses\/|scripts\/|(?:\.gitignore|\.gitattributes|LICENSE|README(?:\.en)?\.md|SECURITY\.md|CONTRIBUTING\.md|RELEASE\.md|THIRD_PARTY_NOTICES\.md)$)/;
 const required = new Set(['LICENSE','THIRD_PARTY_NOTICES.md','TickTock-Web/package.json','TickTock-App/package.json',
   'TickTock-Web/package-lock.json','TickTock-App/package-lock.json','scripts/license-report.mjs',
   'scripts/render-assets.mjs','licenses/npm.tsv','licenses/Apache-2.0.txt','licenses/upstream/expo.txt',

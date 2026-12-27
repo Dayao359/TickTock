@@ -23,6 +23,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withTiming,
+  type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
@@ -31,6 +32,8 @@ import { useUIStore } from '@/state/ui/useUIStore';
 import { hourglassSections, SectionPositions, taskSections } from './SectionPager';
 
 const TabPan = createContext<ReturnType<typeof Gesture.Pan> | null>(null);
+type Detail = { tab: string; title: string; back: () => void };
+export const DetailHeader = createContext<(detail: Detail | null) => void>(() => {});
 export const tabSwipeThreshold = 14;
 
 export function useTabPan() {
@@ -64,6 +67,7 @@ interface PagerProps {
   renderPage: (key: string) => ReactElement;
   onSelect: (name: string) => void;
   headerRight?: ReactNode;
+  renderTaskAction?: (visibility: DerivedValue<number>, active: boolean) => ReactNode;
 }
 
 export default function SwipeableTabPager({
@@ -72,6 +76,7 @@ export default function SwipeableTabPager({
   renderPage,
   onSelect,
   headerRight,
+  renderTaskAction,
 }: PagerProps) {
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -99,6 +104,7 @@ export default function SwipeableTabPager({
   const tabTint = useSharedValue(index);
   const blurTarget = useRef<View | null>(null);
   const [allPagesReady, setAllPagesReady] = useState(false);
+  const [detail, setDetail] = useState<Detail | null>(null);
   const [neighboursReady, setNeighboursReady] = useState(false);
   useEffect(() => {
     // Let the selected tab paint before mounting the adjacent tabs for swipe previews.
@@ -108,6 +114,11 @@ export default function SwipeableTabPager({
     return () => cancelAnimationFrame(frame);
   }, []);
   const offsets = useSharedValue(pageOffsets(count, index));
+  // Follow the task page itself, including long jumps and cancelled swipes.
+  const taskVisibility = useDerivedValue(() => {
+    if (reducedMotion) return index === taskTab ? 1 : 0;
+    return clamp(1 - Math.abs(offsets.value[taskTab] ?? 1), 0, 1);
+  });
   const touchDownX = useSharedValue(0);
   const dragging = useSharedValue(false);
   const crossingTabs = useSharedValue(false);
@@ -257,7 +268,9 @@ export default function SwipeableTabPager({
 
   return (
     <>
-      <PageHeader routes={routes} index={index} offsets={offsets} rightAction={headerRight} />
+      <PageHeader routes={routes} index={index} offsets={offsets}
+        rightAction={headerRight ?? renderTaskAction?.(taskVisibility, index === taskTab)}
+        detail={detail?.tab === routes[index].name ? detail : undefined} />
       <TabBlurTarget ref={blurTarget} style={{ flex: 1 }}>
         <SectionPositions.Provider value={positions}>
           <TabPan.Provider value={pan}>
@@ -273,7 +286,11 @@ export default function SwipeableTabPager({
                     allPagesReady={allPagesReady}
                     neighboursReady={neighboursReady}
                   >
-                    {() => renderPage(route.key)}
+                    {() => (
+                      <DetailHeader.Provider value={setDetail}>
+                        {renderPage(route.key)}
+                      </DetailHeader.Provider>
+                    )}
                   </TabPage>
                 ))}
               </View>

@@ -13,6 +13,7 @@ import { deleteCountdown, refreshCountdowns, useCountdownEvents } from '../count
 import { showToast } from '@/shared/components/ui/Toast';
 import type { AnnualDate, CountdownEvent } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { habitBoundary } from '../habits';
 import HabitCards from '../components/HabitCards';
 import { useAuthStore } from '@/state/auth/useAuthStore';
 import { CountdownEditor, type CountdownInitial } from './NewCountdown';
@@ -44,6 +45,7 @@ export default function CountdownScreen() {
   const events = useMemo(() => (stored ?? []).map(event => ({ event, next: occurrence(event, today) }))
     .sort((a, b) => a.next.day.localeCompare(b.next.day) || a.next.time.localeCompare(b.next.time)), [stored, today]);
   const [refreshing, setRefreshing] = useState(false);
+  const [creating, setCreating] = useState<TimerOrigin>();
   const [dialog, setDialog] = useState<{ source?: TimerOrigin; initial?: CountdownInitial & { annual?: AnnualDate | null } }>();
 
   useFocusEffect(useCallback(() => {
@@ -90,7 +92,7 @@ export default function CountdownScreen() {
         <View style={{ width }} accessibilityElementsHidden={section !== '打卡'}
           importantForAccessibility={section === '打卡' ? 'auto' : 'no-hide-descendants'}
           pointerEvents={section === '打卡' ? 'auto' : 'none'}>
-          <HabitCards key={account} />
+          <HabitCards key={account} creating={creating} closeCreate={() => setCreating(undefined)} />
         </View>
         <View style={{ width }} accessibilityElementsHidden={section !== '倒计时'}
           importantForAccessibility={section === '倒计时' ? 'auto' : 'no-hide-descendants'}
@@ -121,9 +123,11 @@ export default function CountdownScreen() {
               </View>
             )}
           </ScrollView>
-          <TimerAddButton id={countdownCreateBoundary} label={tr("添加倒计时")} onPress={source => setDialog({ source })} />
         </View>
       </SectionPager>
+      <TimerAddButton id={section === '打卡' ? habitBoundary('new') : countdownCreateBoundary}
+        label={section === '打卡' ? tr('添加打卡卡片') : tr('添加倒计时')}
+        onPress={source => section === '打卡' ? setCreating(source) : setDialog({ source })} />
       {dialog && <CountdownEditor {...dialog} close={() => setDialog(undefined)} />}
 
     </View>

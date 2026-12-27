@@ -1,9 +1,10 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { View, Pressable } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { View, Pressable, ScrollView, KeyboardAvoidingView, StyleSheet, useWindowDimensions } from 'react-native';
+import { floatingMotion } from './floatingMotion';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withTiming,
   Easing,
   cancelAnimation,
@@ -12,21 +13,32 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useUIStore } from '@/state/ui/useUIStore';
-import { useKeyboardOverlap } from '@/shared/hooks/useKeyboardOverlap';
-import { TabSwipeBoundary } from '@/shared/components/navigation/SwipeableTabPager';
+import { MotionModal } from './MotionWindow';
+import { ToastOverlay } from './Toast';
 
 interface BottomSheetProps {
   isOpen: boolean;
   onClose: () => void;
   children: React.ReactNode;
-  aboveTabBar?: boolean;
+  scrollable?: boolean;
+  maxHeight?: number;
+  footer?: React.ReactNode;
+  /** Keep a tab-level sheet in its scene when pushing settings over it. */
+  inline?: boolean;
+  avoidKeyboard?: boolean;
+  floatingFrom?: { x: number; y: number };
 }
 
 export default function BottomSheet({
   isOpen,
   onClose,
   children,
-  aboveTabBar = true,
+  scrollable = true,
+  maxHeight,
+  footer,
+  inline = false,
+  avoidKeyboard = true,
+  floatingFrom,
 }: BottomSheetProps) {
   const progress = useSharedValue(0);
   const [height, setHeight] = useState(0);
@@ -35,9 +47,11 @@ export default function BottomSheet({
   const openRef = useRef(isOpen);
   const isDark = useUIStore((s) => s.isDark);
   const insets = useSafeAreaInsets();
-  const keyboardOverlap = useKeyboardOverlap();
-  const keyboardLift = keyboardOverlap > 0 ? keyboardOverlap : 0;
-  const paddingBottom = keyboardOverlap > 0 || !aboveTabBar ? Math.max(insets.bottom, 8) : 112;
+  const window = useWindowDimensions();
+  const floating = !!floatingFrom;
+  const dx = floatingFrom ? floatingFrom.x - window.width / 2 : 0;
+  const dy = floatingFrom ? floatingFrom.y - (window.height + insets.top - insets.bottom) / 2 : 0;
+  const reduced = useReducedMotion();
 
   const finishClose = useCallback(() => {
     if (openRef.current) return;
@@ -52,54 +66,60 @@ export default function BottomSheet({
       return;
     }
     progress.value = withTiming(isOpen ? 1 : 0, {
-      duration: isOpen ? 250 : 180, easing: isOpen ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      duration: reduced ? 0 : isOpen ? 250 : 180,
+      easing: !isOpen ? Easing.in(Easing.cubic) : floating ? Easing.bezier(0.2, 0, 0.2, 1) : Easing.out(Easing.cubic),
     }, finished => { if (finished && !isOpen) scheduleOnRN(finishClose); });
     return () => cancelAnimation(progress);
-  }, [isOpen, measured, progress, finishClose]);
+  }, [isOpen, measured, progress, finishClose, floating, reduced]);
 
   const overlayStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
     pointerEvents: isOpen ? ('auto' as const) : ('none' as const),
   }));
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    opacity: measured ? 1 : 0,
-    transform: [{ translateY: (height + keyboardLift) * (1 - progress.value) }],
-  }));
+  const sheetStyle = useAnimatedStyle(() => {
+    if (floating) return floatingMotion(measured ? progress.value : 0, reduced, dx, dy);
+    return { opacity: measured ? 1 : 0, transform: [{ translateY: height * (1 - progress.value) }] };
+  });
 
   if (!isMounted && !isOpen) return null;
 
-  return (
-    <TabSwipeBoundary>
-      <View className="absolute inset-0 z-[60]" pointerEvents={isOpen ? 'auto' : 'none'}>
-        <Animated.View className="absolute inset-0" style={overlayStyle}>
-          <BlurView intensity={20} tint="dark" style={{ flex: 1 }}>
-            <Pressable className="flex-1" onPress={onClose} />
-          </BlurView>
+  const content = (
+      <View style={inline ? StyleSheet.absoluteFill : { flex: 1 }} accessibilityViewIsModal={isOpen}
+        pointerEvents={isOpen ? 'auto' : 'none'}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.32)' }, overlayStyle]}>
+          <Pressable style={{ flex: 1 }} onPress={onClose} accessible={false} />
         </Animated.View>
-
-        <Animated.View
-          onLayout={event => setHeight(event.nativeEvent.layout.height)}
-          className="absolute left-0 right-0 rounded-3xl overflow-hidden px-4 pt-4"
-          style={[
-            sheetStyle,
-            {
-              bottom: keyboardLift,
+        <KeyboardAvoidingView enabled={avoidKeyboard} behavior="padding" pointerEvents="box-none"
+          style={{ flex: 1, justifyContent: floating ? 'center' : 'flex-end', paddingTop: insets.top + 12,
+            paddingHorizontal: floating ? 18 : 0, marginBottom: floating ? insets.bottom + 12 : 0 }}>
+          <Animated.View
+            onLayout={event => setHeight(event.nativeEvent.layout.height)}
+            style={[{
+              flexShrink: 1,
+              maxHeight,
+              overflow: 'hidden',
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
               backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-              borderTopWidth: 1,
-              borderTopColor: isDark ? '#374151' : '#E5E7EB',
-              paddingBottom,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: -8 },
-              shadowOpacity: isDark ? 0.3 : 0.1,
-              shadowRadius: 24,
-              elevation: 16,
-            },
-          ]}
-        >
-          {children}
-        </Animated.View>
+              paddingHorizontal: 16,
+              paddingTop: 16,
+              paddingBottom: Math.max(12, insets.bottom),
+            }, floating && { width: '100%', maxWidth: 360, alignSelf: 'center', borderRadius: 24,
+              paddingTop: 12, paddingBottom: 16, elevation: 12 }, sheetStyle]}
+          >
+            {scrollable ? (
+              <ScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+                {children}
+              </ScrollView>
+            ) : children}
+            {footer}
+          </Animated.View>
+        </KeyboardAvoidingView>
+        <ToastOverlay />
       </View>
-    </TabSwipeBoundary>
   );
+  if (inline) return content;
+  return <MotionModal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent
+    onRequestClose={onClose}>{content}</MotionModal>;
 }

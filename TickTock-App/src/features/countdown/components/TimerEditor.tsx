@@ -1,16 +1,18 @@
 import { useTranslation } from '@/shared/i18n';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, clamp, Easing, useDerivedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import KeyboardSafeScrollView from '@/shared/components/ui/KeyboardSafeScrollView';
 import EditorExpansion from '@/shared/components/ui/EditorExpansion';
 import { MotionModal } from '@/shared/components/ui/MotionWindow';
+import { floatingMotion } from '@/shared/components/ui/floatingMotion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Transition from 'react-native-screen-transitions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
+import { useSectionPosition } from '@/shared/components/navigation/SectionPager';
 import { taskAddButtonPosition } from '@/features/tasks/taskLayout';
 
 const light = {
@@ -35,8 +37,9 @@ export const useColors = () => useUIStore((s) => (s.isDark ? dark : light));
 
 export type TimerOrigin = { x: number; y: number };
 
-export function QuickTimerDialog({ title, close, editor, children, busy, source, saved, picker }: {
+export function QuickTimerDialog({ title, close, editor, children, busy, source, saved, picker, header }: {
   title: string;
+  header?: ReactNode;
   close: () => void;
   source?: TimerOrigin;
   saved: boolean;
@@ -62,14 +65,7 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
   closeRef.current = close;
   const dx = source ? source.x - width / 2 : 0;
   const dy = source ? source.y - (height + insets.top - insets.bottom) / 2 : 0;
-  const motion = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [
-      { translateX: reduced ? 0 : dx * (1 - progress.value) },
-      { translateY: reduced ? 0 : dy * (1 - progress.value) },
-      { scale: reduced ? 1 : 0.14 + 0.86 * progress.value },
-    ],
-  }));
+  const motion = useAnimatedStyle(() => floatingMotion(progress.value, reduced, dx, dy));
   const shade = useAnimatedStyle(() => ({ opacity: 0.38 * progress.value }));
   const finishClose = useCallback(() => closeRef.current(), []);
   const shrink = useCallback(() => {
@@ -115,14 +111,15 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
           marginBottom: editor ? 0 : insets.bottom + 12, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' }}>
         <Animated.View ref={card} collapsable={false} style={[{ width: '100%', maxWidth: 360, maxHeight: '100%', backgroundColor: c.paper, borderRadius: 24, elevation: 12 }, motion]}>
           {picker ? picker.content : <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: editor ? 16 : 18, gap: editor ? 12 : 0 }}>
+            {header}
             <View style={[s.sheetHead, !editor && { paddingVertical: 0 }]}>
               {editor ? <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.field, alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="checkmark" size={19} color={c.accent} />
               </View> : <Ionicons name="hourglass-outline" size={21} color={c.accent} />}
               <Text accessibilityRole="header" style={[s.heading, !editor && { fontSize: 18 }, { color: c.text, flex: 1, marginLeft: 10 }]}>{title}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} disabled={busy} onPress={dismiss} style={s.close}>
+              {!header && <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} disabled={busy} onPress={dismiss} style={s.close}>
                 <Ionicons name="close" size={22} color={c.muted} />
-              </Pressable>
+              </Pressable>}
             </View>
             {children(expand, dismiss)}
           </ScrollView>}
@@ -132,17 +129,6 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
         origin={origin} window={window} background={c.paper}>{editor(back)}</EditorExpansion>}
     </View>
   </MotionModal>;
-}
-
-export function QuickTimerAction({ label, onPress, disabled, secondary }: {
-  label: string; onPress: () => void; disabled?: boolean; secondary?: boolean;
-}) {
-  const c = useColors();
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={{ flex: 1, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8,
-      backgroundColor: secondary ? c.field : '#137641', opacity: disabled ? 0.55 : 1 }}>
-    <Text style={{ fontWeight: '700', color: secondary ? c.text : '#FFFFFF' }}>{label}</Text>
-  </Pressable>;
 }
 
 export function EditorPage({
@@ -205,11 +191,21 @@ export function TimerAddButton({
   const inset = useSafeAreaInsets();
   const c = useColors();
   const button = useRef<View>(null);
+  const position = useSectionPosition('countdown');
+  const reduced = useReducedMotion();
+  const target = id === countdownCreateBoundary ? 1 : 0;
+  const visibility = useDerivedValue(() => reduced ? 1 : clamp((Math.abs(position.value - 0.5) - 0.04) / 0.46, 0, 1));
+  const buttonStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: visibility.value }],
+    opacity: clamp(visibility.value * 12, 0, 1),
+    pointerEvents: Math.abs(position.value - target) < 0.01 ? 'auto' : 'none',
+  }));
+  const plusStyle = useAnimatedStyle(() => ({ opacity: clamp((visibility.value - 0.25) / 0.65, 0, 1) }));
   return (
-    <View ref={button} collapsable={false}
-      style={[{ position: 'absolute', width: 56, height: 56 }, taskAddButtonPosition(inset.bottom)]}
+    <Animated.View ref={button} collapsable={false}
+      style={[{ position: 'absolute', width: 56, height: 56 }, taskAddButtonPosition(inset.bottom), buttonStyle]}
     >
-      <Transition.Boundary
+      <Transition.Boundary key={id}
         id={id}
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -219,9 +215,9 @@ export function TimerAddButton({
         ]}
         onPress={() => button.current?.measureInWindow((x, y, w, h) => onPress({ x: x + w / 2, y: y + h / 2 }))}
       >
-        <Ionicons name="add" size={28} color="#fff" />
+        <Animated.View style={plusStyle}><Ionicons name="add" size={28} color="#fff" /></Animated.View>
       </Transition.Boundary>
-    </View>
+    </Animated.View>
   );
 }
 

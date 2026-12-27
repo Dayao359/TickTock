@@ -65,11 +65,12 @@ export interface StatsData {
     completionRate?: number;
   };
   focus?: {
+    todayMinutes?: number;
     totalMinutes?: number;
   };
   charts?: {
     dailyCompletion?: { date?: string; count?: number }[];
-    dailyFocus?: { date: string; minutes: number }[];
+    dailyFocus?: { date: string; minutes: number; seconds?: number }[];
     priorityDistribution?: { priority?: string; count?: number }[];
   };
   weeklyData?: number[];

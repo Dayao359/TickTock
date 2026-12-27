@@ -1,6 +1,6 @@
 import { createTaskSchema, updateTaskSchema } from '../../src/validators/task';
 import { createGroupSchema, updateGroupSchema } from '../../src/validators/group';
-import { createFocusSessionSchema } from '../../src/validators/focusSession';
+import { createFocusSessionSchema, saveFocusSessionSchema } from '../../src/validators/focusSession';
 import { createCountdownSchema, updateCountdownSchema } from '../../src/validators/countdown';
 import { createAnnouncementSchema, updateAnnouncementSchema } from '../../src/validators/announcement';
 import { updateSettingsSchema } from '../../src/validators/settings';
@@ -154,11 +154,30 @@ describe('FocusSession validators', () => {
     expect(result.success).toBe(false);
   });
 
+  it('allows short completed countdowns but rejects partial minutes and breaks', () => {
+    const record = { startedAt: '2025-03-07T10:00:00Z', duration: 59, completed: false };
+    expect(createFocusSessionSchema.safeParse(record).success).toBe(false);
+    expect(createFocusSessionSchema.safeParse({ ...record, completed: true }).success).toBe(true);
+    expect(createFocusSessionSchema.safeParse({ ...record, completed: true, type: 'break' }).success).toBe(false);
+  });
+
+  it('applies the same focus rules to account uploads and accepts long stopwatch sessions', () => {
+    const upload = { accountId: 'account', startedAt: '2025-03-07T10:00:00Z', duration: 59, completed: false };
+    expect(saveFocusSessionSchema.safeParse(upload).success).toBe(false);
+    expect(saveFocusSessionSchema.safeParse({ ...upload, duration: 60 }).success).toBe(true);
+    expect(saveFocusSessionSchema.safeParse({ ...upload, completed: true }).success).toBe(true);
+    expect(saveFocusSessionSchema.safeParse({ ...upload, completed: true, type: 'break' }).success).toBe(false);
+    expect(saveFocusSessionSchema.safeParse({ ...upload, completed: true, accountId: '' }).success).toBe(false);
+    const longSession = { ...upload, completed: true, duration: 90_001 };
+    expect(saveFocusSessionSchema.safeParse(longSession).success).toBe(true);
+    expect(createFocusSessionSchema.safeParse(longSession).success).toBe(true);
+  });
+
   it('accepts null taskId', () => {
     const result = createFocusSessionSchema.safeParse({
       taskId: null,
       startedAt: '2025-03-07T10:00:00Z',
-      duration: 25,
+      duration: 60,
       completed: false,
     });
     expect(result.success).toBe(true);

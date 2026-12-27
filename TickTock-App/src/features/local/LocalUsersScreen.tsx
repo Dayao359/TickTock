@@ -10,6 +10,7 @@ import TaskInputDialog from '@/features/tasks/components/TaskInputDialog';
 import { ActionCard, type GlassItem } from '@/shared/components/ui/ActionCard';
 import { showDialog } from '@/shared/components/ui/AppDialog';
 import { useAuthStore } from '@/state/auth/useAuthStore';
+import { clearLocalAi } from '../ai/vault';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { addLocalProfile, deleteLocalProfile, localProfileChoices, localProfileLimit, localProfileLimitMessage, renameProfile } from './database';
 import { pickBackup, importBackup } from './backup';
@@ -104,6 +105,7 @@ export default function LocalUsersScreen() {
     showDialog(tr("删除本地用户"), tr("删除「{0}」及其在本机的任务、打卡等记录？此操作无法撤销。", user.name), [
       { text: tr("取消"), style: 'cancel' },
       { text: tr("删除"), style: 'destructive', onPress: () => void run('delete', async () => {
+        await clearLocalAi(user.id);
         const remaining = await deleteLocalProfile(user.id);
         setUsers(remaining.profiles);
         if (selectedId === user.id) {
@@ -212,7 +214,7 @@ export default function LocalUsersScreen() {
         </View>
       </ScrollView>
       {renaming && Platform.OS !== 'android' && <QuickCreateSheet key={renaming.id} kind="profile" initialName={renaming.name}
-        isOpen aboveTabBar={false} onClose={() => setRenaming(null)} onCreate={async name => {
+        isOpen onClose={() => setRenaming(null)} onCreate={async name => {
           await saveName(name);
           return true;
         }} />}

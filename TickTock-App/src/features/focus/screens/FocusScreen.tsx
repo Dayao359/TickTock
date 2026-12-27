@@ -14,6 +14,9 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
+  FadeIn,
+  FadeOut,
+  FadeInDown,
   useSharedValue,
   useAnimatedStyle,
   cancelAnimation,
@@ -27,13 +30,17 @@ import Animated, {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { useTabBarInset } from 'react-native-liquid-tabs';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
-import { controlFocusClock, useFocusClock } from '@/features/focus/focusClock';
+import CycleSettings from '../components/CycleSettings';
+import TaskPickerSheet from '../components/TaskPickerSheet';
+import { FocusModes } from '../components/FocusSetup';
+import { showDialog } from '@/shared/components/ui/AppDialog';
+import { labels, type Mode, type Preferences } from '../focusModes';
+import { configureFocus, controlFocusClock, useFocusClock } from '@/features/focus/focusClock';
 import { secondsLeft } from '@/features/focus/timerState';
 import { useTaskFocus } from '@/features/focus/taskFocus';
 import { showToast } from '@/shared/components/ui/Toast';
 import { workspaceGeneration } from '@/features/local/context';
 import { useTabPan } from '@/shared/components/navigation/SwipeableTabPager';
-import BottomSheet from '@/shared/components/ui/BottomSheet';
 import TimerCircle from '@/features/focus/components/TimerCircle';
 import TimerMinimal from '@/features/focus/components/TimerMinimal';
 import TimerDots from '@/features/focus/components/TimerDots';
@@ -95,21 +102,26 @@ function AnimatedTimerPage({
 export default function FocusScreen() {
   const tr = useTranslation();
   const { height, width } = useWindowDimensions();
-  const cardHeight = clamp(height - 382, 228, 300);
+  const compact = Platform.OS === 'android' && height < 710;
+  const cardHeight = compact ? clamp(height - 452, 196, 218) : clamp(height - 455, 218, 288);
   const tabBarInset = useTabBarInset();
   const pinControls = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
   const tasks = useWorkspaceStore(s => s.tasks);
   const isDark = useUIStore((s) => s.isDark);
-  const activeTasks = useMemo(() => tasks.filter(t => !t.deleted && !t.completed), [tasks]);
 
-  const [duration, setDuration] = useState(25 * 60);
+  const options = useFocusClock(s => s.options);
+  const [settings, setSettings] = useState(false);
   const [durationAnchor, setDurationAnchor] = useState<MenuAnchor | null>(null);
   const timer = useFocusClock(s => s.timer);
   const completed = useFocusClock(s => s.completed);
   const ready = useFocusClock(s => s.ready);
   const [, setDisplayedSecond] = useState(0);
-  const status: 'idle' | 'running' | 'paused' = timer?.status ?? 'idle';
+  const mode = timer?.mode ?? options.mode;
+  const cycle = timer?.cycle;
+  const rest = !!cycle?.rest;
+  const status = !timer || timer.status === 'ready' ? 'idle' : timer.status;
+  const duration = timer?.duration ?? (mode === 'pomodoro' ? options.work * 60 : mode === 'countdown' ? options.countdown : 0);
   const timeLeft = timer ? secondsLeft(timer) : completed ? 0 : duration;
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [showTaskSheet, setShowTaskSheet] = useState(false);
@@ -117,25 +129,24 @@ export default function FocusScreen() {
   const request = useTaskFocus(s => s.request);
 
   useEffect(() => {
+    if (!timer) return;
+    setSelectedTaskId(timer.taskId);
+    if (timer.status !== 'running') return;
+    const interval = setInterval(() => setDisplayedSecond(secondsLeft(timer)), 250);
+    return () => clearInterval(interval);
+  }, [timer]);
+
+  useEffect(() => {
     if (!request || !ready || useTaskFocus.getState().request !== request) return;
     useTaskFocus.setState({ request: null });
     if (request.workspace !== workspaceGeneration) return;
-    if (timer) {
+    if (timer && (timer.status !== 'ready' || timer.cycle?.rest)) {
       if (timer.taskId !== request.taskId) showToast(tr('请先结束当前专注'), 'info');
       return;
     }
     setSelectedTaskId(request.taskId);
     useFocusClock.setState({ completed: false });
   }, [request, ready, timer, tr]);
-
-  useEffect(() => {
-    if (!timer) return;
-    setDuration(timer.duration);
-    setSelectedTaskId(timer.taskId);
-    if (timer.status !== 'running') return;
-    const interval = setInterval(() => setDisplayedSecond(secondsLeft(timer)), 250);
-    return () => clearInterval(interval);
-  }, [timer]);
 
   const position = useSharedValue(0);
   const startPosition = useSharedValue(0);
@@ -184,22 +195,44 @@ export default function FocusScreen() {
 
   const handleStart = () => { void controlFocusClock('start', duration, selectedTaskId); };
   const handlePause = () => { void controlFocusClock('pause', duration, selectedTaskId); };
-  const handleStop = () => { void controlFocusClock('stop', duration, selectedTaskId); };
-
+  const configure = (next: Preferences) => {
+    if (!timer) configureFocus(next);
+    else void controlFocusClock('switch', duration, selectedTaskId, next);
+  };
+  const confirmEnd = (next?: Mode) => {
+    const target = next ? { ...options, mode: next } : undefined;
+    if (target && status === 'idle' && !rest) return configure(target);
+    const owner = useFocusClock.getState().owner;
+    showDialog(next ? tr('切换到{0}？', tr(labels[next])) : tr('结束本次专注？'),
+      rest ? tr('将退出本组番茄钟，已完成的专注会保留。') : tr('按实际专注时长记录，未满 1 分钟不计入统计。'), [
+        { text: tr('取消'), style: 'cancel' },
+        { text: next ? tr('结束并切换') : tr('结束专注'), style: 'destructive', onPress: () => {
+          const state = useFocusClock.getState();
+          if (state.owner !== owner || state.timer?.id !== timer?.id) return;
+          if (target) configure(target);
+          else void controlFocusClock('stop', duration, selectedTaskId);
+        } },
+      ]);
+  };
+  const handleStop = () => confirmEnd();
   const setDurationSeconds = (seconds: number) => {
-    if (status !== 'idle') return;
-    useFocusClock.setState({ completed: false });
-    setDuration(seconds);
+    if (status === 'idle' && mode === 'countdown') configure({ ...options, countdown: seconds });
   };
   const openDuration = (event: GestureResponderEvent) => {
+    if (mode === 'pomodoro') return setSettings(true);
     event.currentTarget.measureInWindow((x, y, w, h) => {
       if (w && h) setDurationAnchor({ right: x + w / 2 + 114, top: y, bottom: y + h });
     });
   };
 
-  const progress = duration > 0 ? ((duration - timeLeft) / duration) * 100 : 0;
+  const progress = mode === 'stopwatch' ? (timeLeft % 60) / 60 * 100 : duration > 0 ? ((duration - timeLeft) / duration) * 100 : 0;
   const selectedTask = tasks.find((t) => t.id === selectedTaskId);
-  const timerProps = { progress, timeLeft, status, onEditTime: openDuration };
+  const phase = rest ? tr(cycle?.round === cycle?.rounds ? '长休息' : '短休息')
+    : mode === 'pomodoro' ? tr('第 {0} / {1} 轮', cycle?.round ?? 1, options.rounds)
+    : mode === 'stopwatch' ? tr('已专注') : tr('倒计时');
+  const caption = status === 'paused' ? tr('已暂停') : status === 'running' ? tr(rest ? '休息中' : '专注中...')
+    : rest ? tr('准备休息') : completed ? tr('倒计时结束') : mode === 'stopwatch' ? tr('从零开始') : tr('准备开始');
+  const timerProps = { phase, caption, progress, timeLeft, status, onEditTime: rest || mode === 'stopwatch' ? undefined : openDuration } as const;
   const controls = (
     <View className="items-center mb-2">
       <View className="flex-row justify-center gap-6">
@@ -207,7 +240,7 @@ export default function FocusScreen() {
           <Pressable
             disabled={!ready}
             onPress={handleStart}
-            accessibilityLabel={tr("开始专注")} accessibilityRole="button"
+            accessibilityLabel={tr(rest ? '开始休息' : '开始专注')} accessibilityRole="button"
             className="w-16 h-16 rounded-full items-center justify-center"
             style={{
               backgroundColor: pageThemes.focus.color,
@@ -226,19 +259,19 @@ export default function FocusScreen() {
             <Pressable
               onPress={handlePause}
               accessibilityRole="button"
-              accessibilityLabel={tr("暂停专注")}
+              accessibilityLabel={tr(rest ? '暂停休息' : '暂停专注')}
               className="bg-amber-500 w-16 h-16 rounded-full items-center justify-center"
             >
               <Ionicons name="pause" size={28} color="#fff" />
             </Pressable>
-            <Pressable
+            {!rest && <Pressable
               onPress={handleStop}
               accessibilityRole="button"
               accessibilityLabel={tr("停止专注")}
               className="bg-red-500 w-16 h-16 rounded-full items-center justify-center"
             >
               <Ionicons name="stop" size={28} color="#fff" />
-            </Pressable>
+            </Pressable>}
           </>
         )}
         {status === 'paused' && (
@@ -246,19 +279,19 @@ export default function FocusScreen() {
             <Pressable
               onPress={handleStart}
               accessibilityRole="button"
-              accessibilityLabel={tr("继续专注")}
+              accessibilityLabel={tr(rest ? '继续休息' : '继续专注')}
               style={{ backgroundColor: pageThemes.focus.color }} className="w-16 h-16 rounded-full items-center justify-center"
             >
               <Ionicons style={{ transform: [{ translateX: 2 }] }} name="play" size={28} color="#fff" />
             </Pressable>
-            <Pressable
+            {!rest && <Pressable
               onPress={handleStop}
               accessibilityRole="button"
               accessibilityLabel={tr("停止专注")}
               className="bg-red-500 w-16 h-16 rounded-full items-center justify-center"
             >
               <Ionicons name="stop" size={28} color="#fff" />
-            </Pressable>
+            </Pressable>}
           </>
         )}
       </View>
@@ -278,10 +311,11 @@ export default function FocusScreen() {
         }}
       >
 
+      <FocusModes compact={compact} mode={mode} choose={next => { if (next !== mode) confirmEnd(next); }} />
       {/* Timer carousel — full width with 3D perspective */}
       <View className="flex-1 justify-center">
         <GestureDetector gesture={timerPan} touchAction="pan-y">
-          <View collapsable={false} style={{ height: cardHeight + 20, overflow: 'hidden' }}>
+          <View collapsable={false} style={{ height: cardHeight + (compact ? 12 : 20), overflow: 'hidden' }}>
             <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', height: '100%', width: width * timerViews.length }, pagesStyle]}>
               {timerViews.map((TimerView, index) => (
                 <AnimatedTimerPage key={TimerView.name} index={index} selected={selectedTimer === index} position={position} width={width}>
@@ -298,7 +332,11 @@ export default function FocusScreen() {
                       elevation: 6,
                     }}
                   >
-                    <TimerView {...timerProps} />
+                    <Animated.View key={mode} style={{ width: '100%', height: '100%' }}
+                      entering={reducedMotion ? undefined : FadeIn.delay(80).duration(140)}
+                      exiting={reducedMotion ? undefined : FadeOut.duration(80)}>
+                      <TimerView {...timerProps} />
+                    </Animated.View>
                   </View>
                 </AnimatedTimerPage>
               ))}
@@ -307,7 +345,7 @@ export default function FocusScreen() {
         </GestureDetector>
 
         {/* Dot indicators */}
-        <View className="flex-row items-center self-center mt-2">
+        <View className="flex-row items-center self-center" style={{ marginTop: compact ? 0 : 8 }}>
           {timerViews.map((TimerView, i) => (
             <Pressable key={TimerView.name} accessibilityRole="button" accessibilityLabel={tr('计时样式 {0}', i + 1)}
               accessibilityState={{ selected: selectedTimer === i }}
@@ -321,37 +359,62 @@ export default function FocusScreen() {
         </View>
       </View>
 
-      <View style={{ alignSelf: 'center', width: '80%', maxWidth: 360, gap: 12 }}>
-      {/* Duration presets */}
-      {status === 'idle' && (
-        <View className="flex-row flex-wrap items-center justify-center gap-2 mt-3">
-          {[5, 10, 25, 45, 60].map((min) => {
-            const isSelected = duration === min * 60;
-            return (
-              <Pressable
-                key={min}
-                onPress={() => setDurationSeconds(min * 60)}
-                className="rounded-full px-3 py-1.5"
-                style={{
-                  backgroundColor: isSelected ? pageThemes.focus.color : isDark ? '#1F2937' : '#F3F4F6',
-                }}
-              >
-                <Text
-                  className="text-xs font-medium"
-                  style={{ color: isSelected ? '#FFFFFF' : isDark ? '#9CA3AF' : '#6B7280' }}
+      <View style={{ alignSelf: 'center', width: '87%', maxWidth: 360, gap: compact ? 4 : 10 }}>
+      <Animated.View key={mode} style={{ minHeight: compact ? 36 : 42, justifyContent: 'center' }}
+        entering={reducedMotion ? undefined : FadeInDown.delay(80).duration(140).withInitialValues({ transform: [{ translateY: 8 }] })}
+        exiting={reducedMotion ? undefined : FadeOut.duration(80)}>
+        {rest ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <Text style={{ color: isDark ? '#cbd5e1' : '#64748b', flexShrink: 1 }}>{tr('休息不计入专注')}</Text>
+            <Pressable onPress={() => void controlFocusClock('skip', duration, selectedTaskId)} style={{ paddingVertical: compact ? 8 : 12 }}>
+              <Text style={{ color: isDark ? '#ffab72' : '#bd4307' }}>{tr('跳过休息')}</Text>
+            </Pressable>
+          </View>
+        ) : mode === 'pomodoro' ? (
+          <Pressable accessibilityRole="button" disabled={status !== 'idle'} onPress={() => setSettings(true)}
+            style={{ minHeight: compact ? 36 : 42, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
+            <Text style={{ color: isDark ? '#cbd5e1' : '#64748b', flexShrink: 1 }}>
+              {status === 'idle' ? tr('专注 {0} 分钟 · 短休 {1} 分钟', options.work, options.short)
+                : tr('本轮结束后休息 {0} 分钟', cycle?.round === options.rounds ? options.long : options.short)}
+            </Text>
+            {status === 'idle' && <Ionicons name="options-outline" size={18} color={pageThemes.focus.color} />}
+          </Pressable>
+        ) : mode === 'stopwatch' ? (
+          <Text style={{ color: isDark ? '#cbd5e1' : '#64748b', paddingVertical: compact ? 8 : 10, textAlign: 'center' }}>{tr('手动结束，累计实际时长')}</Text>
+        ) : status === 'idle' && (
+          <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {[5, 10, 25, 45, 60].map((min) => {
+              const isSelected = duration === min * 60;
+              return (
+                <Pressable
+                  key={min}
+                  onPress={() => setDurationSeconds(min * 60)}
+                  className="rounded-full py-2 items-center flex-1"
+                  style={{
+                    backgroundColor: isSelected ? pageThemes.focus.color : isDark ? '#1F2937' : '#F3F4F6',
+                  }}
                 >
-                  {min}min
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+                  <Text
+                    className="text-xs font-medium" numberOfLines={1} adjustsFontSizeToFit
+                    style={{ color: isSelected ? '#FFFFFF' : isDark ? '#9CA3AF' : '#6B7280' }}
+                  >
+                    {min}min
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('自定义倒计时')} onPress={openDuration}
+              style={{ padding: 6 }}>
+              <Ionicons name="add" size={20} color={pageThemes.focus.color} />
+            </Pressable>
+          </View>
+        )}
+      </Animated.View>
 
       {/* Task selector — below carousel */}
       <Pressable
         onPress={() => setShowTaskSheet(true)}
-        disabled={status !== 'idle'}
+        disabled={status !== 'idle' || rest}
         className="flex-row items-center px-4 py-3 rounded-xl"
         style={{
           backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
@@ -370,7 +433,7 @@ export default function FocusScreen() {
         >
           {selectedTask ? selectedTask.title : tr("选择关联任务（可选）")}
         </Text>
-        {status === 'idle' && <Ionicons name="chevron-down" size={16} color={isDark ? '#6B7280' : '#9CA3AF'} />}
+        {status === 'idle' && !rest && <Ionicons name="chevron-down" size={16} color={isDark ? '#6B7280' : '#9CA3AF'} />}
       </Pressable>
 
       {!pinControls && controls}
@@ -380,51 +443,9 @@ export default function FocusScreen() {
       {durationAnchor && status === 'idle' &&
         <FocusDurationPicker anchor={durationAnchor} duration={duration}
           close={() => setDurationAnchor(null)} confirm={setDurationSeconds} />}
-      {/* Task picker BottomSheet */}
-      <BottomSheet isOpen={showTaskSheet} onClose={() => setShowTaskSheet(false)}>
-        <Text
-          className="text-lg font-semibold px-4 pt-4 pb-2"
-          style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}
-        >
-          {tr("选择任务")}
-        </Text>
-        <ScrollView style={{ maxHeight: 400 }}>
-          <Pressable
-            onPress={() => {
-              setSelectedTaskId(null);
-              setShowTaskSheet(false);
-            }}
-            className="px-4 py-3 border-b"
-            style={{ borderColor: isDark ? '#374151' : '#F3F4F6' }}
-          >
-            <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>{tr("不关联任务")}</Text>
-          </Pressable>
-          {activeTasks.map((task) => (
-            <Pressable
-              key={task.id}
-              onPress={() => {
-                setSelectedTaskId(task.id);
-                setShowTaskSheet(false);
-              }}
-              className="px-4 py-3 border-b"
-              style={{
-                borderColor: isDark ? '#374151' : '#F3F4F6',
-                backgroundColor:
-                  selectedTaskId === task.id ? (isDark ? '#512E20' : '#FFF1E7') : 'transparent',
-              }}
-            >
-              <Text
-                style={{
-                  color: selectedTaskId === task.id ? pageThemes.focus.color : isDark ? '#D1D5DB' : '#374151',
-                }}
-                numberOfLines={1}
-              >
-                {task.title}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </BottomSheet>
+      <CycleSettings options={options} open={settings} close={() => setSettings(false)} save={configure} />
+      <TaskPickerSheet open={showTaskSheet} close={() => setShowTaskSheet(false)}
+        selected={selectedTaskId} select={setSelectedTaskId} />
     </View>
   );
 }

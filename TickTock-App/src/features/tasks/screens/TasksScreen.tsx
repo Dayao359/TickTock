@@ -17,7 +17,8 @@ import { openTaskFocus } from '@/features/focus/taskFocus';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import Transition from 'react-native-screen-transitions';
-import Animated, { clamp, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
+import Animated, { clamp, useDerivedValue } from 'react-native-reanimated';
+import { useActionPop } from '@/shared/components/navigation/useActionPop';
 import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
 import { filterTaskBoundary, taskFilterLabels, todayCreateBoundary } from '../listMotion';
 import { taskAddButtonPosition } from '../taskLayout';
@@ -83,14 +84,7 @@ export default function TasksScreen() {
     const visibility = clamp(doneIndex - progress.value, 0, 1);
     return insideList ? Math.min(visibility, clamp(progress.value, 0, 1)) : visibility;
   });
-  const addButtonStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: addVisibility.value }],
-    opacity: clamp(addVisibility.value * 12, 0, 1),
-    pointerEvents: canCreate && addVisibility.value >= 0.99 ? 'auto' : 'none',
-  }));
-  const plusStyle = useAnimatedStyle(() => ({
-    opacity: clamp((addVisibility.value - 0.25) / 0.65, 0, 1),
-  }));
+  const { button: addButtonStyle, glyph: plusStyle } = useActionPop(addVisibility, canCreate);
   const [searchQuery, setSearchQuery] = useState('');
   const openTaskInput = useOpenTaskInput();
   const addButton = useRef<View>(null);

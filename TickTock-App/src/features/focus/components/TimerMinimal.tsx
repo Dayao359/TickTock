@@ -4,6 +4,8 @@ import { useUIStore } from '@/state/ui/useUIStore';
 import TimerDigits from './TimerDigits';
 
 interface TimerMinimalProps {
+  phase?: string;
+  caption?: string;
   progress: number;
   timeLeft: number;
   status: 'idle' | 'running' | 'paused';
@@ -11,7 +13,7 @@ interface TimerMinimalProps {
 }
 
 export default function TimerMinimal({
-  progress,
+  phase, caption, progress,
   timeLeft,
   status,
   onEditTime,
@@ -19,16 +21,15 @@ export default function TimerMinimal({
   const tr = useTranslation();
   const isDark = useUIStore((s) => s.isDark);
 
-  const statusText = status === 'idle' ? tr("准备开始") : status === 'running' ? tr("专注中...") : tr("已暂停");
-
   return (
     <View className="w-full h-full items-center justify-center px-3">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={status === 'idle' ? tr('设置专注时长') : undefined}
-        disabled={status !== 'idle'} onPress={onEditTime}
+        accessibilityLabel={status === 'idle' && onEditTime ? tr('设置专注时长') : undefined}
+        disabled={status !== 'idle' || !onEditTime} onPress={onEditTime}
         className="items-center w-full"
       >
+        <Text style={{ fontSize: 13, fontWeight: '500', textAlign: 'center', color: isDark ? '#ffab72' : '#bd4307', marginBottom: 4 }}>{phase}</Text>
         <TimerDigits seconds={timeLeft} fontSize={64} color={isDark ? '#F3F4F6' : '#1F2937'} />
 
         {/* Progress bar */}
@@ -43,7 +44,7 @@ export default function TimerMinimal({
           className="text-sm font-medium mt-4"
           style={{ color: isDark ? '#6B7280' : '#9CA3AF' }}
         >
-          {statusText}
+          {caption}
         </Text>
       </Pressable>
     </View>

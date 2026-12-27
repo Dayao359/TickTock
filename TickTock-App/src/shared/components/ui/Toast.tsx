@@ -27,6 +27,12 @@ export function showToast(text: string, type: ToastType = 'info', options?: Toas
   globalShowToast?.(text, type, options);
 }
 
+// Native modals have a separate window. Share the current messages and dismissal handlers.
+const OverlayContext = React.createContext<React.ReactNode>(null);
+export function ToastOverlay() {
+  return React.useContext(OverlayContext);
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const nextId = useRef(0);
@@ -45,10 +51,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return (
-    <View className="flex-1">
-      {children}
-      {(['top', 'bottom'] as const).map(position => <View key={position}
+  const overlay = (['top', 'bottom'] as const).map(position => <View key={position}
         className="absolute left-4 right-4 z-50"
         style={position === 'top' ? { top: insets.top + 8 } : { bottom: insets.bottom + 12 }}
         pointerEvents="box-none"
@@ -60,8 +63,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             onDismiss={() => setToasts((p) => p.filter((t) => t.id !== toast.id))}
           />
         ))}
-      </View>)}
-    </View>
+      </View>);
+  return (
+    <OverlayContext.Provider value={overlay}>
+      <View className="flex-1">
+        {children}
+        {overlay}
+      </View>
+    </OverlayContext.Provider>
   );
 }
 

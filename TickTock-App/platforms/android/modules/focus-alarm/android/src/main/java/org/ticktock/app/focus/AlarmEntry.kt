@@ -12,6 +12,7 @@ internal data class AlarmEntry(
   val uri: Uri get() = Uri.Builder().scheme(if (countdown) "ticktock-countdown" else "ticktock-focus")
     .authority("alarm").apply { if (owner != null) appendPath(owner) }.appendPath(id).appendPath(end.toString()).build()
   val heading get() = if (countdown) { if (english) "Countdown reached" else "倒计时到点" }
+    else if (id.startsWith("break-")) { if (english) "Break complete" else "休息结束" }
     else if (english) "Focus complete" else "专注结束"
   val detail get() = title.ifBlank {
     if (countdown) { if (english) "Your countdown has ended." else "已到达设定时间" }

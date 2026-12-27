@@ -43,3 +43,24 @@ test('an account switch while sending a pending focus record cannot write to the
   expect(response.status).toBe(409);
   expect(prisma.focusSession.create).not.toHaveBeenCalled();
 });
+
+test.each(['post', 'put'] as const)('%s enforces the live focus rule and writes only database fields', async method => {
+  const app = express().use(express.json()).use('/focus-sessions', router).use(errorHandler);
+  const endpoint = method === 'put' ? '/focus-sessions/820d0824-d839-483d-898e-228bdd31404e' : '/focus-sessions';
+  const create = vi.mocked(prisma.focusSession.create).mockClear();
+  const value = {
+    accountId: 'B', taskId: null, startedAt: '2026-01-01T12:00:00.000Z', duration: 59, completed: false, type: 'focus',
+  };
+  await request(app)[method](endpoint).send(value).expect(400);
+  await request(app)[method](endpoint).send({ ...value, completed: true, type: 'break' }).expect(400);
+  expect(create).not.toHaveBeenCalled();
+
+  for (const record of [{ duration: 59, completed: true }, { duration: 60, completed: false }]) {
+    create.mockResolvedValueOnce({} as never);
+    await request(app)[method](endpoint).send({ ...value, ...record }).expect(200);
+    expect(create).toHaveBeenLastCalledWith({ data: {
+      ...record, userId: 'B', taskId: null, startedAt: new Date(value.startedAt),
+      id: method === 'put' ? expect.stringMatching(/^focus_/) : undefined,
+    } });
+  }
+});

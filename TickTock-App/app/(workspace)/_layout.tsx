@@ -1,4 +1,5 @@
 import { habitBoundary } from '@/features/countdown/habits';
+import { aiApiBoundary, aiGearBoundary, aiRowBoundary } from '@/features/ai/boundaries';
 import { withLayoutContext } from 'expo-router';
 import type { ParamListBase, StackNavigationState } from '@react-navigation/native';
 import {
@@ -38,6 +39,9 @@ function habitZoom({ route }: { route: { params?: { habitId?: string } } }) {
 
 const profileZoom = expandFrom(profileBoundary);
 const settingsZoom = expandFrom(settingsBoundary);
+const gearZoom = expandFrom(aiGearBoundary);
+const aiSettingsZoom = expandFrom(aiRowBoundary);
+const apiZoom = expandFrom(aiApiBoundary);
 const passwordZoom = expandFrom(passwordBoundary);
 const privacyZoom = expandFrom(aboutPrivacyBoundary);
 const todayZoom = expandFrom(todayCreateBoundary);
@@ -58,7 +62,10 @@ export default function WorkspaceLayout() {
       <WorkspaceStack.Screen name="(tabs)" />
       <WorkspaceStack.Screen name="habit/[habitId]" options={habitZoom} />
       <WorkspaceStack.Screen name="profile-edit" options={profileZoom} />
-      <WorkspaceStack.Screen name="settings/index" options={settingsZoom} />
+      <WorkspaceStack.Screen name="settings/index" options={({ route }) =>
+        (route.params as { section?: string } | undefined)?.section === 'ai' ? gearZoom : settingsZoom} />
+      <WorkspaceStack.Screen name="settings/ai" options={aiSettingsZoom} />
+      <WorkspaceStack.Screen name="settings/ai-api" options={apiZoom} />
       <WorkspaceStack.Screen name="settings/change-password" options={passwordZoom} />
       <WorkspaceStack.Screen name="settings/privacy" options={privacyZoom} />
       <WorkspaceStack.Screen name="list/[listId]" />

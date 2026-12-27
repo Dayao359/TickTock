@@ -131,14 +131,15 @@ function stats(tasks: LocalRecord[], focus: LocalRecord[]) {
     totalTasks: active.length,
     completedTasks: done.length,
     completionRate: active.length ? (100 * done.length) / active.length : 0,
-    totalFocusMinutes: Math.round(totalFocusSeconds / 60),
+    totalFocusMinutes: Math.floor(totalFocusSeconds / 60),
     monthlyData,
     weeklyData: monthlyData.slice(-7),
     charts: {
       dailyCompletion,
       dailyFocus: dates.map((date) => ({
         date,
-        minutes: Math.round((focusSecondsByDate.get(date) ?? 0) / 60),
+        seconds: focusSecondsByDate.get(date) ?? 0,
+        minutes: Math.floor((focusSecondsByDate.get(date) ?? 0) / 60),
       })),
       priorityDistribution: ['HIGH', 'MEDIUM', 'LOW', 'NONE'].map((priority) => ({
         priority,

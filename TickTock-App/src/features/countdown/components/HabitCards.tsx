@@ -38,7 +38,9 @@ import {
   type HabitGoal,
 } from '../habits';
 
-import { EditorPage, QuickTimerAction, QuickTimerDialog, TimerAddButton, useColors, type TimerOrigin } from './TimerEditor';
+import { EditorPage, QuickTimerDialog, useColors, type TimerOrigin } from './TimerEditor';
+import { ActionRow } from '@/shared/components/ui/ActionRow';
+import type { BatchEditor, SavedOperation } from '@/features/ai/batchEditor';
 
 function Pill({
   label,
@@ -138,8 +140,10 @@ function WeeklyProgress({ card }: { card: HabitCard }) {
   </View>;
 }
 
-function HabitForm({
+export function HabitForm({
   card,
+  initial,
+  batch,
   close,
   changed,
   quick,
@@ -147,6 +151,8 @@ function HabitForm({
   onCreated,
 }: {
   card?: HabitCard;
+  initial?: { name: string; count: number; days?: number; weekly: boolean };
+  batch?: BatchEditor;
   close: () => void;
   changed?: (next: HabitCard) => void;
   quick?: boolean;
@@ -155,14 +161,14 @@ function HabitForm({
 }) {
   const tr = useTranslation();
   const c = useColors();
-  const [name, setName] = useState(card?.name ?? '');
+  const [name, setName] = useState(card?.name ?? initial?.name ?? '');
   const [icon, setIcon] = useState<HabitGoal['icon']>(card?.icon ?? 'leaf-outline');
   const [color, setColor] = useState<string>(card?.color ?? habitColors[0][0]);
-  const [countMode, setCountMode] = useState<HabitGoal['countMode']>(card?.countMode ?? 'daily');
+  const [countMode, setCountMode] = useState<HabitGoal['countMode']>(card?.countMode ?? (initial?.weekly ? 'weekly' : 'daily'));
   const [dayMode, setDayMode] = useState<HabitGoal['dayMode']>(card?.dayMode ?? 'streak');
-  const [count, setCount] = useState(String(card?.countMode === 'weekly' ? 1 : card?.targetCount ?? 1));
-  const [days, setDays] = useState(String(card?.countMode === 'weekly' ? 7 : card?.targetDays ?? 7));
-  const [weeklyDays, setWeeklyDays] = useState(card?.countMode === 'weekly' ? card.targetCount : 3);
+  const [count, setCount] = useState(String(card?.countMode === 'weekly' || initial?.weekly ? 1 : card?.targetCount ?? initial?.count ?? 1));
+  const [days, setDays] = useState(String(card?.countMode === 'weekly' ? 7 : card?.targetDays ?? initial?.days ?? 7));
+  const [weeklyDays, setWeeklyDays] = useState(card?.countMode === 'weekly' ? card.targetCount : initial?.weekly ? initial.count : 3);
   const [weeks, setWeeks] = useState(card?.countMode === 'weekly' && card.targetDays ? String(card.targetDays) : '');
   const weekly = countMode === 'weekly';
   const { width, fontScale } = useWindowDimensions();
@@ -170,6 +176,7 @@ function HabitForm({
   const [reward, setReward] = useState(card?.reward ?? '');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const result = useRef<SavedOperation | null>(null);
   const lock = useRef(false);
   const [id] = useState(requestId);
   const [error, setError] = useState('');
@@ -193,7 +200,7 @@ function HabitForm({
     }
   }
   async function save() {
-    if (!valid || saved || lock.current) return;
+    if (!valid || saved || lock.current || (batch && !batch.canSave())) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -210,6 +217,8 @@ function HabitForm({
       };
       if (card) await habitsApi.update(card.id, goal);
       else await habitsApi.create(goal, id);
+      if (batch) result.current = { title: goal.name, draft: { kind: 'habit', name: goal.name,
+        count: goal.targetCount, weekly, days: weekly ? undefined : goal.targetDays } };
       Keyboard.dismiss();
       if (quick) setSaved(true);
       else close();
@@ -411,7 +420,8 @@ function HabitForm({
   );
   if (!quick) return detailed;
 
-  return <QuickTimerDialog title={tr("新建打卡卡片")} close={close} busy={busy || saved} source={source} saved={saved}
+  return <QuickTimerDialog title={tr("新建打卡卡片")} header={batch?.header(busy || saved)}
+    close={() => batch && result.current ? batch.onSaved(result.current) : close()} busy={busy || saved} source={source} saved={saved}
     editor={back => <EditorPage title={tr("新建打卡卡片")} onClose={back}>{detailed}</EditorPage>}>
     {expand => <>
       <Field label={tr("打卡名称")}>
@@ -435,10 +445,8 @@ function HabitForm({
       </View>}
       {!weekly && <Text style={{ color: c.muted }}>{tr("{0} {1} 天", tr(dayMode === 'streak' ? '连续' : '累计'), days)}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={{ color: '#D34E42' }}>{error}</Text>}
-      <View style={narrow ? s.stacked : s.row}>
-        <QuickTimerAction secondary label={tr("更多设置")} disabled={busy} onPress={expand} />
-        <QuickTimerAction label={busy ? tr("保存中…") : tr("创建卡片")} disabled={!valid || busy} onPress={save} />
-      </View>
+      <ActionRow color="#137641" secondary={{ label: tr("更多设置"), disabled: busy || saved, onPress: expand }}
+        primary={{ label: busy ? tr("保存中…") : tr("创建卡片"), disabled: !valid || busy || saved, onPress: save }} />
     </>}
   </QuickTimerDialog>;
 }
@@ -494,7 +502,7 @@ export function HabitEditorScreen() {
   );
 }
 
-export default function HabitCards() {
+export default function HabitCards({ creating, closeCreate }: { creating?: TimerOrigin; closeCreate: () => void }) {
   const tr = useTranslation();
   const memory = useScrollMemory('habits');
   const c = useColors();
@@ -510,7 +518,6 @@ export default function HabitCards() {
     });
     return () => cancelAnimationFrame(frame);
   }, [detailId, router]);
-  const [creating, setCreating] = useState<TimerOrigin>();
   const [cards, setCards] = useState<HabitCard[]>([]);
   const [refreshing, setRefreshing] = useState(true);
   const [error, setError] = useState('');
@@ -723,8 +730,7 @@ export default function HabitCards() {
           </ActionCard>
         ))}
       </ScrollView>
-      <TimerAddButton id={habitBoundary('new')} label={tr("添加打卡卡片")} onPress={setCreating} />
-      {creating && <HabitForm quick source={creating} close={() => setCreating(undefined)} onCreated={() => void load()} />}
+      {creating && <HabitForm quick source={creating} close={closeCreate} onCreated={() => void load()} />}
     </View>
   );
 }

@@ -3,7 +3,7 @@ import { success } from '../../utils/response';
 import { userAuth } from '../../middleware/userAuth';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { validateBody } from '../../middleware/validateBody';
-import { createFocusSessionSchema } from '../../validators/focusSession';
+import { createFocusSessionSchema, saveFocusSessionSchema } from '../../validators/focusSession';
 import { FocusSessionService } from '../../services/focusSessionService';
 import { z } from 'zod';
 import { AppError } from '../../utils/AppError';
@@ -75,7 +75,7 @@ router.post(
 
 router.put(
   '/:sessionId',
-  validateBody(createFocusSessionSchema.extend({ accountId: z.string().min(1) })),
+  validateBody(saveFocusSessionSchema),
   asyncHandler(async (req, res) => {
     if (req.body.accountId !== req.user!.id) throw new AppError(409, '工作区已切换', 'ACCOUNT_CHANGED');
     const sessionId = z.string().uuid().safeParse(req.params.sessionId);

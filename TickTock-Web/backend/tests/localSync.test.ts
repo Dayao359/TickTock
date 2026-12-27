@@ -7,6 +7,7 @@ import { errorHandler } from '../src/middleware/errorHandler';
 type Row = Record<string, unknown>;
 const groups = new Map<string, Row>(),
   tasks = new Map<string, Row>(),
+  sessions = new Map<string, Row>(),
   receipts = new Map<string, Row>(),
   images = new Map<string, Row>();
 function table(rows: Map<string, Row>) {
@@ -37,7 +38,11 @@ const mockTx = {
   task: { ...table(tasks), findMany: async () => [...tasks.values()].map(t => ({ ...t, createdAt: new Date(String(t.createdAt)) })) },
   taskGroup: { ...table(groups), findMany: async () => [...groups.values()] },
   localSyncReceipt: table(receipts),
-  focusSession: empty, countdownEvent: empty, habitCard: empty, appNotification: empty,
+  focusSession: {
+    ...table(sessions),
+    findMany: async () => [...sessions.values()].map(s => ({ ...s, startedAt: new Date(String(s.startedAt)) })),
+  },
+  countdownEvent: empty, habitCard: empty, appNotification: empty,
   user: { findUniqueOrThrow: async () => ({ name: 'Alice', avatar: null }) },
 };
 vi.mock('../src/prisma', () => ({
@@ -72,6 +77,7 @@ const create = () => ({
 beforeEach(() => {
   groups.clear();
   tasks.clear();
+  sessions.clear();
   receipts.clear();
   images.clear();
 });
@@ -238,4 +244,48 @@ test('invalid record is rejected and stored pictures are private to the target a
     .get('/images/' + id)
     .set('x-test-user', 'bob')
     .expect(404);
+});
+
+test('local sync and account backups preserve legacy short sessions, linked tasks and long timers', async () => {
+  const task = { ...create(), kind: 'tasks', value: {
+    title: 'Read', date: '', createdAt: new Date().toISOString(), sourceId: null, groupId: null, deletedAt: null, subtasks: [],
+  } };
+  await request(app).post('/record').send(task).expect(200);
+  const fields = { startedAt: '2026-01-01T12:00:00.000Z', duration: 59, completed: false };
+  const item = { ...create(), profile: task.profile, kind: 'focus-sessions', value: { ...fields, taskId: task.id } };
+  await request(app).post('/record').send(item).expect(200);
+  const id = cloudKey('alice', item.profile, 'focus-sessions', item.id);
+  const taskId = cloudKey('alice', item.profile, 'tasks', task.id);
+  expect(sessions.get(id)).toEqual({ ...fields, id, userId: 'alice', taskId });
+
+  const long = { ...fields, duration: 90_001, taskId: null };
+  await request(app).post('/record').send({
+    ...create(), kind: 'focus-sessions', value: { ...long, type: 'focus' },
+  }).expect(200);
+  expect([...sessions.values()][1]).toEqual({ ...long, id: expect.any(String), userId: 'alice' });
+
+  const snapshot = (await request(app).get('/backup').expect(200)).body.data;
+  tasks.clear();
+  sessions.clear();
+  const { stamp } = (await request(app).get('/backup').expect(200)).body.data;
+  const packet = { ...snapshot, stamp, requestId: randomUUID() };
+  await request(app).post('/backup').send(packet).expect(200);
+  await request(app).post('/backup').send(packet).expect(200);
+  expect(sessions.size).toBe(2);
+  expect([...sessions.values()][0]).toEqual({ ...fields, id: expect.any(String), userId: 'alice', taskId: [...tasks.keys()][0] });
+  expect((await request(app).get('/backup').expect(200)).body.data.records).toEqual(snapshot.records);
+});
+
+test('invalid or break records cannot replace an existing focus session via sync', async () => {
+  const value = { startedAt: '2026-01-01T12:00:00.000Z', duration: 60, completed: true, taskId: null };
+  const item = { ...create(), kind: 'focus-sessions', value };
+  await request(app).post('/record').send(item).expect(200);
+  const id = cloudKey('alice', item.profile, 'focus-sessions', item.id);
+  for (const invalid of [{ type: 'break' }, { duration: 0 }, { taskId: 'bad-id' }, { startedAt: 'invalid' }]) {
+    await request(app).post('/record').send({
+      ...item, previous: item.revision, revision: randomUUID(), value: { ...value, ...invalid },
+    }).expect(400);
+  }
+  expect(sessions.get(id)).toEqual({ ...value, id, userId: 'alice' });
+  expect(receipts.get(id)?.revision).toEqual(item.revision);
 });

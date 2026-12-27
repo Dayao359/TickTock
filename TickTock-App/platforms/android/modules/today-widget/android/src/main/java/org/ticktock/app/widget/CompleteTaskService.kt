@@ -30,7 +30,7 @@ class CompleteTaskService : JobService() {
     val id = params.extras.getString("id") ?: return false
     val scope = params.extras.getString("scope") ?: "today"
     val host = (application as ReactApplication).reactHost
-    if (host == null || !visibleTask(this, owner, id, scope)) {
+    if (host == null || !visibleTask(this, owner, id, scope, params.extras.getString("completedDay") ?: widgetDayKey())) {
       WidgetCompletionFeedback.end(this, owner, id)
       return false
     }
@@ -73,6 +73,10 @@ class CompleteTaskService : JobService() {
         putString("owner", owner)
         putString("id", id)
         putString("scope", scope)
+        if (params.extras.containsKey("completedMillis")) {
+          putDouble("completedMillis", params.extras.getLong("completedMillis").toDouble())
+          putString("completedDay", params.extras.getString("completedDay"))
+        }
       }
       val tasks = HeadlessJsTaskContext.getInstance(context)
       this.context = tasks
@@ -103,14 +107,17 @@ class CompleteTaskService : JobService() {
 
   companion object {
     private const val FIRST_JOB = 0x54300000
-    private fun visibleTask(context: Context, owner: String, id: String, scope: String): Boolean {
+    private fun visibleTask(context: Context, owner: String, id: String, scope: String, date: String): Boolean {
       val snapshot = WidgetSnapshot.current(context)
       return owner.isNotEmpty() && snapshot.optString("owner") == owner &&
-        WidgetSnapshot.rows(snapshot, scope).any { it.optString("id") == id }
+        WidgetSnapshot.rows(snapshot, scope, date).any { it.optString("id") == id }
     }
 
     fun enqueue(context: Context, owner: String, id: String, scope: String) {
-      if (WidgetCompletionFeedback.isChecked(owner, id) || !visibleTask(context, owner, id, scope)) return
+      // A queued job may run in a cold process after midnight. Keep the tap time across retries.
+      val completedMillis = System.currentTimeMillis()
+      val completedDay = widgetDayKey(completedMillis)
+      if (WidgetCompletionFeedback.isChecked(owner, id) || !visibleTask(context, owner, id, scope, completedDay)) return
       val scheduler = context.getSystemService(JobScheduler::class.java)
       val component = ComponentName(context, CompleteTaskService::class.java)
       val pending = scheduler.allPendingJobs
@@ -121,6 +128,8 @@ class CompleteTaskService : JobService() {
         putString("owner", owner)
         putString("id", id)
         putString("scope", scope)
+        putLong("completedMillis", completedMillis)
+        putString("completedDay", completedDay)
       }
       fun builder() = JobInfo.Builder(jobId, component).setExtras(extras)
       val scheduled = runCatching {

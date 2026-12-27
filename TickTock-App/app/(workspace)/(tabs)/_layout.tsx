@@ -1,13 +1,18 @@
 import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
 import { View } from 'react-native';
 import { Tabs, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
+import { AiButton, AiSheet } from '@/features/ai/AiSheet';
+import { aiOwner } from '@/features/ai/permissions';
+import { useAuthStore } from '@/state/auth/useAuthStore';
 import SwipeableTabPager from '@/shared/components/navigation/SwipeableTabPager';
 import SettingsDrawer from '@/features/settings/components/SettingsDrawer';
 import { TaskInputHost } from '@/features/tasks/components/TaskInputDialog';
 import { useUIStore } from '@/state/ui/useUIStore';
 
 export default function TabsLayout() {
+  const [ai, setAi] = useState({ open: false, origin: { x: 0, y: 0 } });
+  const workspace = useAuthStore(aiOwner);
   const { isSettingsOpen, setIsSettingsOpen, isDark } = useUIStore();
   const router = useRouter();
   useFocusEffect(useCallback(() => {
@@ -27,6 +32,9 @@ export default function TabsLayout() {
               <SwipeableTabPager
                 routes={state.routes}
                 index={state.index}
+                renderTaskAction={(visibility, active) => (
+                  <AiButton visibility={visibility} active={active} onPress={origin => setAi({ open: true, origin })} />
+                )}
                 headerRight={descriptors[state.routes[state.index].key].options.headerRight?.({
                   canGoBack: false,
                 })}
@@ -42,6 +50,7 @@ export default function TabsLayout() {
             <Tabs.Screen name="stats" />
           </Tabs>
           <SettingsDrawer isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+          <AiSheet key={workspace} open={ai.open} origin={ai.origin} close={() => setAi(prev => ({ ...prev, open: false }))} />
         </MenuHost>
       </TaskInputHost>
     </View>

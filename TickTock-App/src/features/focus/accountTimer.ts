@@ -1,3 +1,4 @@
+import type { Preferences } from './focusModes';
 import { Platform } from 'react-native';
 import { scopedAccount } from '@/shared/config/server';
 import { focusApi } from './api/focusApi';
@@ -43,9 +44,9 @@ export async function readAccountTimer(account: string) {
   return (await readState(scoped)).timer;
 }
 
-export function changeAccountTimer(account: string, action: TimerAction, duration: number, taskId: string | null) {
+export function changeAccountTimer(account: string, action: TimerAction, duration: number, taskId: string | null, options?: Preferences) {
   return update(scopedAccount(account), state => {
-    const { timer, record } = transitionTimer(state.timer, action, duration, taskId);
+    const { timer, record } = transitionTimer(state.timer, action, duration, taskId, Date.now(), options);
     state.timer = timer;
     if (record) state.pending.push(record);
     return timer;

@@ -63,6 +63,11 @@ const TASK_START_KEY = 'ticktock_task_start';
 export const getTaskStart = () => store.getItemAsync(TASK_START_KEY);
 export const saveTaskStart = (filter: string) => store.setItemAsync(TASK_START_KEY, filter);
 
+const focusKey = (owner: string) =>
+  'focus_prefs_' + owner.replace(/[^a-zA-Z0-9.-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');
+export const loadFocusPreferences = (owner: string) => store.getItemAsync(focusKey(owner));
+export const saveFocusPreferences = (owner: string, value: string) => store.setItemAsync(focusKey(owner), value);
+
 // SecureStore keys have a limited character set, including when an account only supplies an email.
 const listNameKey = (account: string) =>
   'ticktock_default_list.' + account.replace(/[^a-zA-Z0-9.-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');

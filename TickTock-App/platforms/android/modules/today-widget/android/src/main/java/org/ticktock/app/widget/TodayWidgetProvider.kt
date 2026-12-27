@@ -20,7 +20,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private fun dayKey() = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+internal fun widgetDayKey(instant: Long = System.currentTimeMillis()) =
+  SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(instant))
 
 internal object WidgetSnapshot {
   // A restored launcher must not show titles from the previous installation before sign-in.
@@ -62,9 +63,8 @@ internal object WidgetSnapshot {
     if (owner == snapshot.optString("owner")) publish(context, owner, rows, snapshot.optString("language"))
   }
 
-  fun rows(snapshot: JSONObject, scope: String): List<JSONObject> {
+  fun rows(snapshot: JSONObject, scope: String, date: String = widgetDayKey()): List<JSONObject> {
     val tasks = snapshot.optJSONArray("tasks") ?: return emptyList()
-    val date = dayKey()
     return (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }.filter {
       when (scope) {
         "all" -> true

@@ -1,3 +1,4 @@
+import { AiSettingsRow } from '@/features/ai/AiSettings';
 import { FeedbackLinks } from './FeedbackLinks';
 import { useTranslation } from '@/shared/i18n';
 import { startUpdate, startApk, installDownloadedApk, resumeUpdate, useApkTransfer, useUpdateTransfer, viewDownload } from '../updateTransfer';
@@ -159,6 +160,10 @@ export default function AppSettingsScreen() {
             save={async key => { await setTaskStart(key); useViewState.setState({ filter: key }); }}
             onError={setError}
           />
+          </View>
+          <Text accessibilityRole="header" style={headingStyle}>{tr("智能辅助")}</Text>
+          <View style={groupStyle}>
+            <AiSettingsRow />
           </View>
           {Platform.OS !== 'web' && <>
             <Text accessibilityRole="header" style={headingStyle}>{tr("数据")}</Text>

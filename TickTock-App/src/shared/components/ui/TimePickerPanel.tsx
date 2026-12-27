@@ -1,6 +1,7 @@
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { useTranslation } from '@/shared/i18n';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { ActionRow } from './ActionRow';
 
 export const clockOptions = (count: number) => Array.from({ length: count }, (_, i) => String(i).padStart(2, '0'));
 export const minuteOptions = clockOptions(60);
@@ -34,21 +35,12 @@ export default function TimePickerPanel({ first, second, rowHeight, onConfirm, s
   secondary?: { label: string; onPress: () => void };
 }) {
   const tr = useTranslation();
-  const dark = useUIStore(s => s.isDark);
   return <View style={{ flex: 1, padding: 8 }}>
     <View style={{ flex: 1, flexDirection: 'row', gap: 6 }}>
       <TimeColumn {...first} rowHeight={rowHeight}/>
       <TimeColumn {...second} rowHeight={rowHeight}/>
     </View>
-    <View style={{ flexDirection: 'row' }}>
-      {secondary && <Pressable accessibilityRole="button" onPress={secondary.onPress}
-        style={{ flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
-        <Text style={{ color: dark ? '#C6CFDC' : '#64748B' }}>{secondary.label}</Text>
-      </Pressable>}
-      <Pressable accessibilityRole="button" disabled={!valid} accessibilityState={{ disabled: !valid }} onPress={onConfirm}
-        style={{ flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', opacity: valid ? 1 : 0.4 }}>
-        <Text style={{ color: dark ? '#9DBDFF' : '#255CC2', fontWeight: '700' }}>{tr('确定')}</Text>
-      </Pressable>
-    </View>
+    <ActionRow style={{ marginTop: 6 }} secondary={secondary}
+      primary={{ label: tr('确定'), onPress: onConfirm, disabled: !valid }} />
   </View>;
 }

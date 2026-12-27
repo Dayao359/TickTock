@@ -43,7 +43,8 @@ export class UserStatsService {
     }
     const dailyFocus = dates.map((date) => ({
       date,
-      minutes: Math.round((focusSecondsByDate.get(date) ?? 0) / 60),
+      seconds: focusSecondsByDate.get(date) ?? 0,
+      minutes: Math.floor((focusSecondsByDate.get(date) ?? 0) / 60),
     }));
 
     // 近 4 周每周完成数
@@ -103,11 +104,11 @@ export class UserStatsService {
         today: { total: todayTasks, completed: todayCompleted },
       },
       focus: {
-        totalMinutes: Math.round((totalFocusSessions._sum.duration || 0) / 60),
+        totalMinutes: Math.floor((totalFocusSessions._sum.duration || 0) / 60),
         totalSessions: totalFocusSessions._count,
-        weekMinutes: Math.round((weekFocusSessions._sum.duration || 0) / 60),
+        weekMinutes: Math.floor((weekFocusSessions._sum.duration || 0) / 60),
         weekSessions: weekFocusSessions._count,
-        todayMinutes: Math.round((todayFocusSessions._sum.duration || 0) / 60),
+        todayMinutes: Math.floor((todayFocusSessions._sum.duration || 0) / 60),
         todaySessions: todayFocusSessions._count,
       },
       charts: {

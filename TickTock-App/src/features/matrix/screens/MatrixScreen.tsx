@@ -1,8 +1,7 @@
 import { useTranslation } from '@/shared/i18n';
-import { StyleSheet } from 'react-native';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { memo, useState, useLayoutEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
-import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { StyleSheet, View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Transition from 'react-native-screen-transitions';

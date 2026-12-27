@@ -7,6 +7,8 @@ import { useUIStore } from '@/state/ui/useUIStore';
 import TimerDigits from './TimerDigits';
 
 interface TimerCircleProps {
+  phase?: string;
+  caption?: string;
   progress: number; // 0-100
   timeLeft: number; // seconds
   status: 'idle' | 'running' | 'paused';
@@ -18,13 +20,11 @@ const STROKE_WIDTH = 8;
 const RADIUS = (SIZE - STROKE_WIDTH) / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export default function TimerCircle({ progress, timeLeft, status, onEditTime }: TimerCircleProps) {
+export default function TimerCircle({ phase, caption, progress, timeLeft, status, onEditTime }: TimerCircleProps) {
   const tr = useTranslation();
   const isDark = useUIStore((s) => s.isDark);
 
   const strokeDashoffset = CIRCUMFERENCE * (1 - progress / 100);
-
-  const statusText = status === 'idle' ? tr("准备开始") : status === 'running' ? tr("专注中...") : tr("已暂停");
 
   return (
     <View className="w-full h-full items-center justify-center">
@@ -56,16 +56,17 @@ export default function TimerCircle({ progress, timeLeft, status, onEditTime }: 
       <View className="absolute items-center" style={{ width: SIZE - 2 * STROKE_WIDTH - 8, maxWidth: '100%' }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={status === 'idle' ? tr('设置专注时长') : undefined}
-          disabled={status !== 'idle'} onPress={onEditTime}
+          accessibilityLabel={status === 'idle' && onEditTime ? tr('设置专注时长') : undefined}
+          disabled={status !== 'idle' || !onEditTime} onPress={onEditTime}
           className="self-stretch items-center"
         >
-          <TimerDigits seconds={timeLeft} fontSize={26} color={isDark ? '#F3F4F6' : '#1F2937'} />
+          <Text style={{ fontSize: 13, fontWeight: '500', textAlign: 'center', color: isDark ? '#ffab72' : '#bd4307', marginBottom: 4 }}>{phase}</Text>
+          <TimerDigits seconds={timeLeft} fontSize={38} color={isDark ? '#F3F4F6' : '#1F2937'} />
           <Text
             className="text-sm font-medium mt-1"
             style={{ color: isDark ? '#6B7280' : '#9CA3AF' }}
           >
-            {statusText}
+            {caption}
           </Text>
         </Pressable>
       </View>

@@ -10,6 +10,8 @@ import { countdownDate, countdownTarget, localDay } from '../countdownDate';
 import { changeCalendar, currentDay, dayDifference, isoDay, nextAnnual, parseDay, type CountdownKind } from '../annualDate';
 import { displayDate, solarLabel, weekday } from '../labels';
 import { saveCountdown } from '../countdownEvents';
+import { ActionRow } from '@/shared/components/ui/ActionRow';
+import type { BatchEditor, SavedOperation } from '@/features/ai/batchEditor';
 
 export type CountdownInitial = { editId?: string; title?: string; date?: string; color?: string };
 type AnnualKind = AnnualDate['kind'];
@@ -21,7 +23,8 @@ const labels = {
 };
 const colors = { countdown: '#108345', birthday: '#DC506E', anniversary: '#B57114' };
 
-export function CountdownEditor({ initial = {}, close, source }: {
+export function CountdownEditor({ initial = {}, close, source, batch }: {
+  batch?: BatchEditor;
   initial?: CountdownInitial & { annual?: AnnualDate | null }; close: () => void; source?: TimerOrigin;
 }) {
   const tr = useTranslation();
@@ -30,6 +33,8 @@ export function CountdownEditor({ initial = {}, close, source }: {
   const original = countdownDate(initial.date);
   const today = currentDay();
   const [kind, setKind] = useState<CountdownKind>(initial.annual?.kind ?? 'countdown');
+  const result = useRef<SavedOperation | null>(null);
+  const [missingDate, setMissingDate] = useState(!!batch && initial.date === '');
   const [title, setTitle] = useState(initial.title ?? '');
   const [singleDay, setSingleDay] = useState(() => {
     if (original.day && Number.isFinite(Date.parse(original.day))) return original.day;
@@ -71,7 +76,11 @@ export function CountdownEditor({ initial = {}, close, source }: {
   }
 
   const handleCreate = async () => {
-    if (saving.current || saved || !title.trim()) return;
+    if (saving.current || saved || !title.trim() || (batch && !batch.canSave())) return;
+    if (!annual && (missingDate || (batch && day < today))) {
+      setError(tr('请选择有效的目标日期'));
+      return;
+    }
     const alarm = ring ? time : '';
     const targetDate = countdownTarget(day, alarm, initial.date);
     if (!targetDate || (!annual && alarm && targetDate !== initial.date && Date.parse(targetDate) <= Date.now())) {
@@ -87,6 +96,7 @@ export function CountdownEditor({ initial = {}, close, source }: {
         color: initial.color && kind === (initial.annual?.kind ?? 'countdown') ? initial.color : colors[kind],
       });
       Keyboard.dismiss();
+      if (batch) result.current = { title: title.trim(), draft: { kind: 'countdown', title: title.trim(), date: targetDate } };
       setSaved(true);
       if (alarm && targetDate !== initial.date) void prepareAlarm('countdown');
     } catch {
@@ -110,7 +120,10 @@ export function CountdownEditor({ initial = {}, close, source }: {
         ...annual, month: selection.month, day: selection.day,
         year: mode === 'year' || annual.year !== null ? selection.year : null,
       });
-    } else if (selection) setSingleDay(isoDay(selection));
+    } else if (selection) {
+      setSingleDay(isoDay(selection));
+      setMissingDate(false);
+    }
     cancel();
   };
   const picker = mode ? { cancel, content: <CountdownPicker mode={mode} date={date}
@@ -125,10 +138,11 @@ export function CountdownEditor({ initial = {}, close, source }: {
       </View>
     </Pressable>;
 
-  return <QuickTimerDialog title={tr(names[editing ? 2 : 1])} close={close} source={source}
+  return <QuickTimerDialog title={tr(names[editing ? 2 : 1])} header={batch?.header(creating || saved)}
+    close={() => batch && result.current ? batch.onSaved(result.current) : close()} source={source}
     saved={saved} busy={creating || saved} picker={picker}>
     {(_, dismiss) => <>
-      <View style={{ flexDirection: 'row', marginHorizontal: -7 }}>
+      {!batch && <View style={{ flexDirection: 'row', marginHorizontal: -7 }}>
         {types.map(option => <Pressable key={option} accessibilityRole="tab"
           accessibilityState={{ selected: kind === option }} disabled={creating}
           style={[s.tab, { flex: option === 'countdown' ? 1.2 : 1 }]}
@@ -137,7 +151,7 @@ export function CountdownEditor({ initial = {}, close, source }: {
             fontWeight: kind === option ? '700' : '400' }}>{tr(labels[option][0])}</Text>
           {kind === option && <View style={[s.underline, { backgroundColor: c.accent }]} />}
         </Pressable>)}
-      </View>
+      </View>}
       <View style={[s.title, { borderColor: c.line }]}>
         <TextInput ref={input} style={{ fontWeight: '600', flex: 1, color: c.text, fontSize: 17, minHeight: 48, paddingHorizontal: 0 }}
           placeholder={tr(names[4])} accessibilityLabel={tr(names[4])} maxLength={200}
@@ -159,7 +173,7 @@ export function CountdownEditor({ initial = {}, close, source }: {
           </Pressable>)}
         </View>
       </View>}
-      {field(tr(names[5]), dateText, 'date')}
+      {field(tr(names[5]), missingDate ? tr('请选择日期') : dateText, 'date')}
       {kind === 'birthday' && field(tr('出生年份'), annual?.year ? tr('{0}年', annual.year) : tr('选填'), 'year')}
       {Platform.OS === 'android' && <View style={s.line}>
         <Text style={[s.label, { flex: 1, color: c.muted }]}>{tr('到点响铃')}</Text>
@@ -172,22 +186,15 @@ export function CountdownEditor({ initial = {}, close, source }: {
           Keyboard.dismiss(); setRing(v); setError('');
         }} trackColor={{ false: '#CBD4D0', true: c.accent }} thumbColor="#FFFFFF" />
       </View>}
-      <View style={s.note}>
+      {!missingDate && <View style={s.note}>
         <Ionicons name="calendar-outline" size={15} color={c.accent} />
         <Text style={{ color: c.muted, flex: 1, fontSize: 12.5 }}>{note}</Text>
-      </View>
+      </View>}
       {!!error && <Text accessibilityLiveRegion="polite" style={{ color: '#D34E42', marginBottom: 10 }}>{error}</Text>}
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Pressable accessibilityRole="button" style={[s.action, { backgroundColor: c.field }]} onPress={dismiss}>
-          <Text style={{ color: c.text, fontWeight: '600' }}>{tr('取消')}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={!title.trim() || creating || saved}
-          style={[s.action, { backgroundColor: c.accent, opacity: !title.trim() || creating ? 0.52 : 1 }]} onPress={handleCreate}>
-          <Text style={{ color: '#FFFFFF', textAlign: 'center', fontWeight: '700' }}>
-            {creating ? tr('保存中…') : editing ? tr('保存修改') : tr(names[3])}
-          </Text>
-        </Pressable>
-      </View>
+      <ActionRow color={c.accent} style={missingDate ? { marginTop: 14 } : undefined}
+        secondary={{ label: tr('取消'), onPress: dismiss, disabled: creating || saved }}
+        primary={{ label: creating ? tr('保存中…') : editing ? tr('保存修改') : tr(names[3]),
+          disabled: !title.trim() || creating || saved || missingDate, onPress: handleCreate }} />
     </>}
   </QuickTimerDialog>;
 }
@@ -201,5 +208,4 @@ const s = StyleSheet.create({
   value: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minHeight: 44 },
   calendar: { paddingHorizontal: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 8, marginBottom: 17 },
-  action: { flex: 1, minHeight: 44, padding: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
 });

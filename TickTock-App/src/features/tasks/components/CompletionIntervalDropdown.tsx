@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, Text, View } from 'react-native';
 import { DropdownRow, type DropdownControls } from '@/features/settings/components/SettingsDropdown';
 import { AnchoredMenu } from '@/shared/components/ui/AnchoredMenu';
+import { ActionRow } from '@/shared/components/ui/ActionRow';
 import { useTranslation } from '@/shared/i18n';
 import { completionLimits, type RepeatUnit } from '@/shared/lib/taskSchedule';
 import { useUIStore } from '@/state/ui/useUIStore';
@@ -112,20 +113,12 @@ export default function CompletionIntervalDropdown({ count, unit, confirm, ...co
                   <Wheel label={tr('间隔单位')} items={units.map((u) => tr(names[u]))}
                     height={height} index={units.indexOf(period)} select={(i) => setPeriod(units[i])} />
                 </View>
-                <View style={{ flexDirection: 'row', marginTop: 6 }}>
-                  <Pressable accessibilityRole="button" onPress={controls.onClose}
-                    style={{ flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
-                    <Text style={{ color: dark ? '#AFBDCF' : '#5F6D81', fontSize: 15 }}>{tr('取消')}</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => {
+                <ActionRow style={{ marginTop: 6 }} dark={dark}
+                  secondary={{ label: tr('取消'), onPress: controls.onClose }}
+                  primary={{ label: tr('确定'), onPress: () => {
                     confirm(selected, period);
                     controls.onClose();
-                  }} style={{ flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
-                    <Text style={{ color: dark ? '#ACCAFF' : '#255CC2', fontSize: 15, fontWeight: '700' }}>
-                      {tr('确定')}
-                    </Text>
-                  </Pressable>
-                </View>
+                  } }} />
               </View>
             );
           }}

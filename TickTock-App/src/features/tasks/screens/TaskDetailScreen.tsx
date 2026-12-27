@@ -10,7 +10,7 @@ import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
 import WorkspaceImage from '@/features/local/WorkspaceImage';
 import TaskFocusDetails from '@/features/focus/components/TaskFocusDetails';
 import { showDialog } from '@/shared/components/ui/AppDialog';
-import { useState, useEffect, useCallback, useMemo, useImperativeHandle, useRef, type Ref } from 'react';
+import { useState, useEffect, useCallback, useMemo, useImperativeHandle, useRef, type ReactNode, type Ref } from 'react';
 import {
   View,
   Text,
@@ -81,8 +81,11 @@ interface EditorProps {
   initialGroupId?: string;
   initialTitle?: string;
   initialDate?: string;
+  initialReminder?: string;
   draft?: TaskDraft & { change: (values: Partial<TaskDraft>) => void };
   creationInput?: Ref<TaskCreationInput>;
+  // Keep the same list selection and submission lock when the quick form expands.
+  batchCreation?: { listPicker: ReactNode; busy: boolean; error: string; onSubmit: () => void };
   onCreated?: (task: Task) => void;
 }
 
@@ -116,7 +119,7 @@ export function TaskEditor({ id, onBack, ...options }: EditorProps) {
   return <EditorForm key={id} task={task} onBack={onBack} {...options} />;
 }
 
-function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, initialTitle, initialDate, draft, creationInput, onCreated }: Omit<EditorProps, 'id'> & { task?: Task }) {
+function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, initialTitle, initialDate, initialReminder, draft, creationInput, batchCreation, onCreated }: Omit<EditorProps, 'id'> & { task?: Task }) {
   const tr = useTranslation();
   const isNew = !task;
   const isDark = useUIStore(s => s.isDark);
@@ -146,7 +149,9 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [pendingDate, setPendingDate] = useState<string | null>(null);
-  const [scheduleDraft, setScheduleDraft] = useState<Schedule & { date: string }>(() => ({date, ...taskSchedule(task)}));
+  const [scheduleDraft, setScheduleDraft] = useState<Schedule & { date: string }>(() => ({
+    date, ...taskSchedule(task), ...(!task && initialReminder ? { reminder: initialReminder } : {}),
+  }));
   const schedule = useMemo<Schedule>(() => {
     const { date: original, ...value } = scheduleDraft;
     if (original === date) return value;
@@ -162,7 +167,8 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
   const [groupId, setGroupId] = useState<string | null>(task ? task.groupId ?? null : initialGroupId ?? null);
   const [groupOpen, setGroupOpen] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [submittingEditor, setSaving] = useState(false);
+  const saving = submittingEditor || !!batchCreation?.busy;
   const submitting = useRef(false);
   useEffect(() => {
     if (!saving) return;
@@ -566,7 +572,7 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
             </View>
           )}
 
-          <SettingsDropdown title={tr("分组")} edgeAligned
+          {batchCreation ? batchCreation.listPicker : <SettingsDropdown title={tr("分组")} edgeAligned
             value={groups.find(group => group.id === groupId)?.label ?? defaultName}
             open={groupOpen} onOpen={() => setGroupOpen(true)} onClose={() => setGroupOpen(false)}
             options={[
@@ -576,7 +582,7 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
                 checked: groupId === group.id, onSelect: () => setGroupId(group.id),
               })),
             ]}
-          />
+          />}
         </View>
         {task && !task.deleted && <View style={section}>
           <TaskFocusDetails key={task.id} taskId={task.id} completed={task.completed} />
@@ -632,8 +638,9 @@ function EditorForm({ task, onBack, backLabel, initialPriority, initialGroupId, 
         )}
       </KeyboardSafeScrollView>
       <SafeAreaView edges={['bottom']} style={{ backgroundColor: page, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}>
+        {!!batchCreation?.error && <Text accessibilityLiveRegion="polite" style={{ color: isDark ? '#FDA4AF' : '#B91C1C', marginBottom: 8 }}>{batchCreation.error}</Text>}
         <Pressable accessibilityRole="button" accessibilityLabel={isNew ? tr("创建任务") : tr("保存")}
-          disabled={saving || uploading || !title.trim()} onPress={handleSave}
+          disabled={saving || uploading || !title.trim()} onPress={batchCreation?.onSubmit ?? handleSave}
           style={{ minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB', opacity: title.trim() && !saving && !uploading ? 1 : 0.5 }}>
           <Text style={{ fontSize: 16, fontWeight: '700', color: '#FFFFFF' }}>{saving ? tr("保存中…") : isNew ? tr("创建") : tr("保存")}</Text>
         </Pressable>

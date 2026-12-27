@@ -1,6 +1,6 @@
 import { useTranslation } from '@/shared/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import BottomSheet from '@/shared/components/ui/BottomSheet';
 import { useUIStore } from '@/state/ui/useUIStore';
@@ -11,7 +11,6 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onCreate: (name: string) => Promise<boolean>;
-  aboveTabBar?: boolean;
 }
 
 export default function QuickCreateSheet({
@@ -19,7 +18,6 @@ export default function QuickCreateSheet({
   isOpen,
   onClose,
   onCreate,
-  aboveTabBar,
   initialName,
 }: Props) {
   const tr = useTranslation();
@@ -39,12 +37,6 @@ export default function QuickCreateSheet({
     }
     return true;
   }, [onClose]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', close);
-    return () => subscription.remove();
-  }, [isOpen, close]);
 
   async function submit() {
     const title = draft.trim();
@@ -69,7 +61,7 @@ export default function QuickCreateSheet({
   }
 
   return (
-    <BottomSheet isOpen={isOpen} onClose={close} aboveTabBar={aboveTabBar}>
+    <BottomSheet isOpen={isOpen} onClose={close}>
       <Text className="text-base font-bold mb-3" style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}>
         {tr("{0}{1}", verb, name)}
       </Text>

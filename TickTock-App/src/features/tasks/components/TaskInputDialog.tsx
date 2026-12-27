@@ -8,21 +8,25 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
 import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
+import { ActionRow } from '@/shared/components/ui/ActionRow';
+import type { BatchEditor, SavedOperation } from '@/features/ai/batchEditor';
+import SettingsDropdown from '@/features/settings/components/SettingsDropdown';
 import TaskPriorityDropdown from './TaskPriorityDropdown';
 import CalendarPicker from '@/shared/components/ui/CalendarPicker';
 import EditorExpansion from '@/shared/components/ui/EditorExpansion';
 import { TaskEditor, type TaskCreationInput } from '@/features/tasks/screens/TaskDetailScreen';
 import { getTodayStr } from '@/shared/lib/taskUtils';
+import { reminderAt, reminderClock } from '@/shared/lib/taskSchedule';
 import { quadrantKeyForPriority, withQuadrantTag } from '@/shared/lib/matrixUtils';
 import type { Priority, Task, TaskGroup } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
-import { groupIdFor } from '../taskViews';
+import { defaultListId, groupIdFor, taskLists } from '../taskViews';
 import { assertScheduleSupported } from '../api/workCalendar';
 
 export type TaskInput =
-  | { kind: 'createList' }
-  | { kind: 'createTask'; groupId?: string; onCreated?: (task: Task) => void }
+  | { kind: 'createList'; title?: string }
+  | { kind: 'createTask'; title?: string; date?: string; priority?: Priority; time?: string; groupId?: string; onCreated?: (task: Task) => void }
   | { kind: 'renameList'; group: TaskGroup }
   | { kind: 'renameTask'; task: Task };
 
@@ -79,16 +83,50 @@ export function TaskInputHost({ children }: { children: ReactNode }) {
   </TaskInputContext.Provider>;
 }
 
-export default function TaskInputDialog({ action, origin, inline = false, visible = true, onClose }: { action: TaskInput | NameEdit; origin?: Origin; inline?: boolean; visible?: boolean; onClose: () => void }) {
+function BatchListPicker({ id, select, disabled }: {
+  id?: string; select: (value: string) => void; disabled: boolean;
+}) {
+  const tr = useTranslation();
+  const [open, setOpen] = useState(false);
+  const groups = useWorkspaceStore(s => s.groups);
+  const defaultName = useWorkspaceStore(s => s.defaultListName) ?? tr('默认清单');
+  const choices = taskLists(groups, defaultName);
+  return <SettingsDropdown title={tr('所属清单')} edgeAligned disabled={disabled}
+    value={choices.find(g => g.id === id)?.label ?? tr('请选择清单')}
+    open={open} onOpen={() => { Keyboard.dismiss(); setOpen(true); }} onClose={() => setOpen(false)}
+    options={choices.map(g => ({
+      key: g.id, label: g.label, checked: g.id === id, onSelect: () => select(g.id),
+      icon: g.id === defaultListId ? 'folder-open-outline' : 'folder-outline',
+    }))} />;
+}
+
+function savedTask(task: Task): SavedOperation {
+  let time = '';
+  // A malformed timestamp from a provider must not turn a completed write into a retry.
+  if (task.reminder) {
+    try { time = reminderClock(task.reminder, task.scheduleZone); } catch { /* Omit unreadable times. */ }
+  }
+  return { title: task.title, groupId: task.groupId ?? undefined, date: task.date, priority: task.priority, time };
+}
+
+export default function TaskInputDialog({ action, origin, inline = false, visible = true, onClose, batch }: {
+  action: TaskInput | NameEdit; origin?: Origin; inline?: boolean; visible?: boolean; onClose: () => void;
+  batch?: BatchEditor;
+}) {
   const tr = useTranslation();
   const isTask = action.kind === 'createTask';
   const renaming = action.kind === 'renameList' || action.kind === 'renameTask' || action.kind === 'renameValue';
   const list = action.kind === 'createList' || action.kind === 'renameList';
   const heading = action.kind === 'renameValue' ? action.heading : list ? (renaming ? tr("重命名清单") : tr("新建清单")) : (renaming ? tr("重命名任务") : tr("新建任务"));
   const nameLabel = action.kind === 'renameValue' ? action.nameLabel : list ? tr("清单名称") : tr("任务名称");
-  const [name, setName] = useState(action.kind === 'renameValue' ? action.value : action.kind === 'renameList' ? action.group.label : action.kind === 'renameTask' ? action.task.title : '');
-  const [date, setDate] = useState(getTodayStr);
-  const [priority, setPriority] = useState<Priority>('none');
+  const [name, setName] = useState(action.kind === 'renameValue' ? action.value : action.kind === 'renameList' ? action.group.label : action.kind === 'renameTask' ? action.task.title : action.title ?? '');
+  const [date, setDate] = useState(() => isTask && action.date ? action.date : getTodayStr());
+  const [priority, setPriority] = useState<Priority>(isTask && action.priority ? action.priority : 'none');
+  // Undefined means the prerequisite was skipped. An explicit choice of the built-in list is distinct.
+  const [selectedList, setSelectedList] = useState(() =>
+    batch?.groupId ?? (isTask ? action.groupId : undefined) ?? (batch?.requireGroup ? undefined : defaultListId));
+  const clock = isTask ? action.time : undefined;
+  const reminder = clock && date ? reminderAt(date + 'T' + clock + ':00') : '';
   const [calendar, setCalendar] = useState(false);
   const [showPriorities, setShowPriorities] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -166,6 +204,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
     });
   }, [onClose, progress, reduced]);
   const closeEditor = useCallback(() => {
+    if (locked.current) return;
     Keyboard.dismiss();
     setExpanded(false);
   }, []);
@@ -180,6 +219,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
   }, [inline, visible, expanded, closeEditor, close]);
   async function save() {
     if (locked.current || !canSave) return;
+    if (batch && !batch.canSave()) return;
     const details = creationInput.current?.();
     if (creationInput.current && !details) {
       setError(tr("正在处理附件，请稍后再试。"));
@@ -190,26 +230,50 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
     setError('');
     const title = name.trim();
     const store = useWorkspaceStore.getState();
+    let saved: SavedOperation = { title };
     try {
       switch (action.kind) {
         case 'renameValue': await action.save(title); break;
         case 'renameList': await store.renameGroup(action.group.id, title); break;
         case 'renameTask': if (!await store.renameTask(action.task.id, title)) throw Error(); break;
-        case 'createList': if (!await store.addGroup(title)) throw Error(); break;
+        case 'createList': {
+          if (batch && taskLists(store.groups, store.defaultListName ?? tr('默认清单')).some(g => g.label.trim() === title)) {
+            throw Error(tr('已有同名清单，请改名或跳过此项。'));
+          }
+          const group = await store.addGroup(title);
+          if (!group) throw Error();
+          saved = { title: group.label, groupId: group.id };
+          break;
+        }
         case 'createTask': {
           if (details) await assertScheduleSupported(details.details);
-          const task = await store.addTask(title, details ? details.groupId : groupIdFor(action.groupId), details?.details ?? {
-            date, priority, content: '', attachments: [], tags: withQuadrantTag([], quadrantKeyForPriority(priority)),
+          if (!mounted.current) return;
+          if (batch && details && !batch.canSave()) throw Error(tr('用户或权限已变化，请重试。'));
+          if (batch && (!selectedList || (selectedList !== defaultListId &&
+            !useWorkspaceStore.getState().groups.some(g => g.id === selectedList)))) {
+            throw Error(tr('请先选择所属清单，或返回创建清单。'));
+          }
+          const groupId = batch ? groupIdFor(selectedList) : details ? details.groupId : groupIdFor(action.groupId);
+          const task = await store.addTask(title, groupId, details?.details ?? {
+            date, priority, ...(reminder ? { reminder } : {}), content: '', attachments: [], tags: withQuadrantTag([], quadrantKeyForPriority(priority)),
           });
           if (!task) throw Error();
-          action.onCreated?.(task);
+          if (batch) saved = savedTask(task);
+          else action.onCreated?.(task);
           break;
         }
       }
     } catch (cause) {
       locked.current = false;
       setBusy(false);
-      setError(action.kind==='createTask' && cause instanceof Error && cause.message ? cause.message : tr("保存失败，请重试"));
+      setError((action.kind === 'createTask' || batch) && cause instanceof Error && cause.message ? cause.message : tr("保存失败，请重试"));
+      return;
+    }
+    if (batch) {
+      if (mounted.current) {
+        Keyboard.dismiss();
+        batch.onSaved(saved);
+      }
       return;
     }
     locked.current = false;
@@ -219,7 +283,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
     if (action.kind !== 'createTask') return;
     const params = { title: name, date, priority };
     const groupId = action.groupId;
-    if (!groupId && host.current && card.current && editorWindow.height > 0) {
+    if ((!groupId || batch) && host.current && card.current && editorWindow.height > 0) {
       Keyboard.dismiss();
       setShowPriorities(false);
       card.current.measureLayout(host.current, (x, y, width, height) => {
@@ -228,12 +292,14 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
       });
       return;
     }
+    if (batch) return;
     close(() => {
       if (groupId) router.push({ pathname: '/list/[listId]/task/[taskId]', params: { ...params, listId: groupId, taskId: 'new' } });
       else router.push({ pathname: '/today/new', params });
     });
   }
-  const buttonText = dark ? '#111B30' : '#FFF';
+  const listPicker = batch && isTask ? <BatchListPicker id={selectedList} disabled={busy}
+    select={id => { setSelectedList(id); setError(''); }} /> : null;
   const content = <View ref={host} collapsable={false} style={inline ? StyleSheet.absoluteFill : { flex: 1 }} accessibilityViewIsModal={visible}
     onLayout={isTask ? ({ nativeEvent: { layout } }) => setEditorWindow({ width: layout.width, height: layout.height }) : undefined}
     pointerEvents={visible ? 'auto' : 'none'} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
@@ -249,6 +315,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
           backgroundColor: dark ? '#1B2028' : '#FFFFFF',
           elevation: 12, shadowColor: '#000', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 7 } }, motion]}>
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ padding: dialogPadding }}>
+            {batch?.header(busy)}
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
             {isTask && <View style={{ width: 32, height: 32, borderRadius: 10, marginRight: 8, backgroundColor: dark ? '#253656' : '#E8F0FF', alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="checkmark" size={19} color={brand} />
@@ -256,7 +323,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
             <Text accessibilityRole="header" style={{ color: ink, fontSize: 19, fontWeight: '700', flex: 1 }}>
               {heading}
             </Text>
-            {isTask && <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} hitSlop={10} disabled={busy} onPress={() => close()}><Ionicons name="close" size={22} color={muted} /></Pressable>}
+            {isTask && !batch && <Pressable accessibilityRole="button" accessibilityLabel={tr("取消")} hitSlop={10} disabled={busy} onPress={() => close()}><Ionicons name="close" size={22} color={muted} /></Pressable>}
             </View>
             {isTask && <Text style={{ color: muted, marginBottom: 4 }}>{nameLabel}</Text>}
             <TextInput selectTextOnFocus={renaming} editable={visible && !busy} value={name} onChangeText={setName}
@@ -266,6 +333,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
               style={{ color: ink, backgroundColor: field, paddingHorizontal: 13, minHeight: 46, borderWidth: 1,
                 borderColor: dark ? '#415065' : '#D4DFEF', borderRadius: 12, fontSize: 16 }} />
             {isTask ? <View style={{ marginTop: 12 }}>
+              {!!clock && !editorOrigin && <Text style={{ color: muted, marginBottom: 8 }}>{tr('提醒')} · {clock}</Text>}
               <View style={quickColumns}>
                 <View style={quickColumn}>
                   <Text style={{ color: muted, marginBottom: 4 }}>{tr("截止日期")}</Text>
@@ -281,21 +349,12 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
                     fieldStyle={[styles.fieldButton, { backgroundColor: field }]}/>
                 </View>
               </View>
+              {listPicker}
             </View> : null}
             {!!error && <Text accessibilityLiveRegion="polite" style={{ color: dark ? '#FDA4AF' : '#B91C1C', marginTop: 8 }}>{error}</Text>}
-            {isTask ? <View style={[quickColumns, { marginTop: 14 }]}>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={openDetails} style={[styles.button, quickColumn, styles.quickButton, { backgroundColor: brand }]}>
-                <Text style={{ fontWeight: '600', color: buttonText, textAlign: 'center' }}>{tr("完整编辑")}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" disabled={!canSave} onPress={() => void save()} style={[styles.button, quickColumn, styles.quickButton, { backgroundColor: brand, opacity: canSave ? 1 : 0.5 }]}>
-                <Text style={{ fontWeight: '600', color: buttonText, textAlign: 'center' }}>{tr("创建任务")}</Text>
-              </Pressable>
-            </View> : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={() => close()} style={styles.button}><Text style={{ color: muted }}>{tr("取消")}</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={!canSave} onPress={() => void save()} style={[styles.button, { backgroundColor: brand, opacity: canSave ? 1 : 0.5 }]}>
-                <Text style={{ fontWeight: '600', color: dark ? '#111B30' : '#FFF' }}>{renaming ? tr("保存") : tr("创建")}</Text>
-              </Pressable>
-            </View>}
+            <ActionRow style={{ marginTop: 14 }}
+              secondary={{ label: isTask ? tr('完整编辑') : tr('取消'), disabled: busy, onPress: isTask ? openDetails : () => close() }}
+              primary={{ label: isTask ? tr('创建任务') : renaming ? tr('保存') : tr('创建'), disabled: !canSave, onPress: () => void save() }} />
           </ScrollView>
         </Animated.View>
         </View>
@@ -303,7 +362,8 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
       {calendar && <CalendarPicker visible selectedDate={date} onSelect={value => { setDate(value); setCalendar(false); }} onClose={() => setCalendar(false)} />}
       {editorOrigin && <EditorExpansion active={expanded} origin={editorOrigin} window={editorWindow} background={dark ? '#111827' : '#EEF3FC'}>
         <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: dark ? '#111827' : '#EEF3FC' }}>
-          <TaskEditor id="new" creationInput={creationInput} backLabel={tr("返回今日")} onBack={closeEditor}
+          <TaskEditor id="new" creationInput={creationInput} initialReminder={reminder} backLabel={batch ? tr("返回") : tr("返回今日")} onBack={closeEditor}
+            batchCreation={batch ? { listPicker, busy, error, onSubmit: () => void save() } : undefined}
             onCreated={task => {
               if (action.kind === 'createTask') action.onCreated?.(task);
               setExpanded(false);
@@ -324,7 +384,5 @@ const styles = StyleSheet.create({
   columns: { flexDirection: 'row', gap: columnGap },
   stacked: { gap: columnGap },
   column: { flex: 1, minWidth: 0 },
-  quickButton: { paddingHorizontal: 6, paddingVertical: 4 },
   fieldButton: { minHeight: 44, flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 8, borderRadius: 10 },
-  button: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center', borderRadius: 12 },
 });

@@ -1,5 +1,6 @@
 import { t as tr } from '@/shared/i18n';
 import { groupsApi } from '@/features/tasks/api/groupsApi';
+import { workspaceGeneration } from '@/features/local/context';
 import { defaultListId } from '@/features/tasks/taskViews';
 import { preferences, savePreference } from '@/features/local/database';
 import { readListName, saveListName } from '@/shared/lib/storage';
@@ -24,14 +25,15 @@ export const createGroupSlice: WorkspaceSlice<GroupSlice> = (set, get) => {
     },
 
     addGroup: async (label, color = '#3B82F6') => {
+      const epoch = workspaceGeneration;
       try {
         const response = await groupsApi.create({ label, color });
-        if (!response.success) return false;
+        if (epoch !== workspaceGeneration || !response.success || !response.data?.id) return null;
         set((state) => ({ groups: [...state.groups, response.data] }));
-        return true;
+        return response.data;
       } catch (error) {
         console.error('添加分组失败:', error);
-        return false;
+        return null;
       }
     },
 

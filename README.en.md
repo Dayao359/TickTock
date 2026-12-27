@@ -56,13 +56,13 @@ On your phone, add “Outline the book club discussion” to your list and set a
 </p>
 <p align="center"><sub>Mobile web · Today’s tasks / Focus timer / Habit tracker</sub></p>
 
-## Android 1.1.1
+## Android 1.2.0
 
-- Today groups tasks by date. Rename the default list and check off tasks to see the remaining cards slide up.
-- Schedule tasks on working days in mainland China, including weekend shifts, or count from the day you finish. Weekly, monthly and yearly schedules can move a date to the previous or next workday, or skip it.
-- Track birthdays and anniversaries using the Gregorian or Chinese lunar calendar. The birth year and alarm are optional.
+- Open the AI assistant from Tasks and enter up to five requests at once. Review, edit or skip each action before saving. Set up your own API in Settings to enable this feature. The provider you choose receives the instructions you submit.
+- Choose a Pomodoro timer, stopwatch or countdown. Focus totals count time spent working and exclude breaks.
+- Choose a date range in Statistics. Explore a 53-week habit heatmap, streaks, habit strength, weekday patterns and monthly trends.
 
-[Release notes and downloads](https://github.com/Dayao359/TickTock/releases/tag/v1.1.1). For self-hosted sync, [back up and upgrade the server](TickTock-Web/deployment/SELF_HOST.md) before using the new rules.
+[Release notes and downloads](https://github.com/Dayao359/TickTock/releases/tag/v1.2.0). For consistent focus records and statistics on a self-hosted server, [back up and upgrade the server](TickTock-Web/deployment/SELF_HOST.md).
 
 ## Choose where to keep your data
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { MotionModal as Modal } from '@/shared/components/ui/MotionWindow';
+import { ActionButton, ActionRow } from '@/shared/components/ui/ActionRow';
 import {
   AccessibilityInfo,
   AppState,
@@ -79,6 +80,7 @@ function TransferDialog() {
     else useUpdateTransfer.setState({ phase: 'idle', error: '', retryDownload: false });
   };
   const canRetry = apkRetry === 'install' || (apkRetry === 'download' ? !!apk.build : transfer.retryDownload);
+  const closeAction = { label: tr("关闭"), disabled: retrying, onPress: dismiss };
   async function retry() {
     if (retrying) return;
     setRetrying(true);
@@ -161,45 +163,16 @@ function TransferDialog() {
                   ? tr("可在「设置 → 应用更新」查看进度")
                   : tr("正在应用更新…"))}
           </Text>
-          {phase === 'download' && <View style={styles.actions}>
-            {canCancel && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={cancelLabel}
-                accessibilityState={{ disabled: cancelling }}
-                disabled={cancelling}
-                onPress={cancel}
-                android_ripple={{ color: dark ? '#475469' : '#D4DEE9' }}
-                style={[styles.action, { backgroundColor: dark ? '#324054' : '#EFF3F8' }]}
-              >
-                <Text numberOfLines={1} adjustsFontSizeToFit
-                  style={[styles.actionLabel, { color: dark ? '#E5E7EB' : '#354253' }]}>
-                  {cancelLabel}
-                </Text>
-              </Pressable>
-            )}
-            <Pressable accessibilityRole="button" accessibilityLabel={backgroundLabel} disabled={cancelling}
-              accessibilityState={{ disabled: cancelling }}
-              android_ripple={{ color: '#578FFF' }}
-              onPress={backgroundDownload} style={[styles.action, !canCancel && styles.singleAction,
-                { backgroundColor: '#2863E9' }]}>
-              <Text numberOfLines={1} adjustsFontSizeToFit
-                style={[styles.actionLabel, { color: '#FFFFFF' }]}>{backgroundLabel}</Text>
-            </Pressable>
-          </View>}
+          {phase === 'download' && (
+            <ActionRow dark={dark}
+              secondary={canCancel ? { label: cancelLabel, disabled: cancelling, onPress: cancel } : undefined}
+              primary={{ label: backgroundLabel, disabled: cancelling, onPress: backgroundDownload }} />
+          )}
           {failed && (
-            <View style={[styles.row, { justifyContent: 'flex-end', gap: 16 }]}>
-              <Pressable accessibilityRole="button" disabled={retrying} onPress={dismiss} style={styles.link}>
-                <Text style={{ color: dark ? '#BDC8D6' : '#536174' }}>{tr("关闭")}</Text>
-              </Pressable>
-              {canRetry && (
-                <Pressable accessibilityRole="button" disabled={retrying} onPress={retry} style={styles.link}>
-                  <Text style={[styles.percent, { color: accent }]}>
-                    {apkRetry === 'install' ? tr("安装更新") : tr("重试")}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
+            canRetry
+              ? <ActionRow dark={dark} secondary={closeAction}
+                  primary={{ label: apkRetry === 'install' ? tr("安装更新") : tr("重试"), disabled: retrying, onPress: retry }} />
+              : <ActionButton action={closeAction} dark={dark} neutral />
           )}
         </View>
       </SafeAreaView>
@@ -243,9 +216,4 @@ const styles = StyleSheet.create({
   percent: { fontWeight: '600', fontVariant: ['tabular-nums'] },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
   bar: { height: 6, borderRadius: 3 },
-  link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
-  action: { flex: 1, minWidth: 0, minHeight: 46, justifyContent: 'center', paddingHorizontal: 5, borderRadius: 13, overflow: 'hidden' },
-  singleAction: { flex: 0, paddingHorizontal: 16 },
-  actionLabel: { textAlign: 'center', fontWeight: '600' },
 });

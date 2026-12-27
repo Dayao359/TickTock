@@ -8,7 +8,7 @@ import { AppError } from '../../utils/AppError';
 import { updateTaskSchema } from '../../validators/task';
 import { createGroupSchema } from '../../validators/group';
 import { createCountdownSchema } from '../../validators/countdown';
-import { createFocusSessionSchema } from '../../validators/focusSession';
+import { importFocusSessionSchema } from '../../validators/focusSession';
 import { validateBody } from '../../middleware/validateBody';
 import { emitWorkspaceChange } from '../../realtime/socketServer';
 import { accountBackupRouter } from './accountBackup';
@@ -162,8 +162,8 @@ async function apply(tx: Tx, item: Pick<Item, 'id' | 'profile' | 'kind' | 'value
     }
     case 'focus-sessions': {
       if (!v) return tx.focusSession.deleteMany({ where });
-      const f = createFocusSessionSchema.extend({ startedAt: z.string().datetime(), taskId: uuid.nullable() }).parse(v);
-      const d = { ...f, taskId: f.taskId ? key('tasks', f.taskId) : null };
+      const { startedAt, duration, completed, taskId } = importFocusSessionSchema.parse(v);
+      const d = { startedAt, duration, completed, taskId: taskId ? key('tasks', taskId) : null };
       return tx.focusSession.upsert({ where: { id }, create: { ...where, ...d }, update: d });
     }
     case 'countdown-events': {

@@ -130,15 +130,31 @@ export const photoSchema = z.object({
   mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic']),
   base64: z.string().min(4),
 });
-export const timerSchema = z.object({
+export const timerFields = z.object({
   id: uuid,
-  status: z.enum(['running', 'paused']),
-  duration: z.number().int().positive(),
+  status: z.enum(['running', 'paused', 'ready']),
+  mode: z.enum(['pomodoro', 'stopwatch', 'countdown']).optional(),
+  cycle: z.object({
+    work: z.number().int().min(1).max(120), short: z.number().int().min(1).max(60),
+    long: z.number().int().min(1).max(60), rounds: z.number().int().min(1).max(12),
+    round: z.number().int().min(1).max(12), rest: z.boolean(),
+  }).optional(),
+  elapsedMs: z.number().nonnegative().optional(),
+  resumedAt: z.number().optional(),
+  duration: z.number().int().nonnegative(),
   left: z.number().int().nonnegative(),
   end: z.number(),
   startedAt: z.string().datetime(),
   taskId: uuid.nullable(),
 });
+export function validTimer(timer: z.infer<typeof timerFields>) {
+  if (timer.mode === 'stopwatch')
+    return timer.duration === 0 && timer.resumedAt != null && timer.status !== 'ready' && !timer.cycle;
+  if (!timer.duration || timer.left > timer.duration || (timer.elapsedMs ?? 0) > timer.duration * 1000) return false;
+  if (timer.mode === 'pomodoro') return !!timer.cycle && timer.cycle.round <= timer.cycle.rounds;
+  return !timer.cycle && timer.status !== 'ready';
+}
+export const timerSchema = timerFields.refine(validTimer);
 export const backupSchema = z.object({
   format: z.literal('TickTock'),
   version: z.literal(1),

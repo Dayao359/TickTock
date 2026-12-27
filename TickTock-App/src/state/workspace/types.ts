@@ -32,7 +32,7 @@ export interface GroupSlice {
   groups: TaskGroup[];
   defaultListName: string | null;
   loadDefaultListName: (owner: ListNameOwner) => Promise<void>;
-  addGroup: (label: string, color?: string) => Promise<boolean>;
+  addGroup: (label: string, color?: string) => Promise<TaskGroup | null>;
   renameGroup: (id: string, label: string) => Promise<void>;
   updateGroupColor: (id: string, color: string) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;

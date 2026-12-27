@@ -1,6 +1,7 @@
 import { useTranslation } from '@/shared/i18n';
 import type { ReactNode } from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Pressable } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
   clamp,
@@ -12,12 +13,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUIStore } from '@/state/ui/useUIStore';
 
 import { pageThemes } from './pageThemes';
+import { titleOpacity } from './titleOpacity';
 
 interface Props {
   routes: readonly { key: string; name: string }[];
   index: number;
   offsets: SharedValue<number[]>;
   rightAction?: ReactNode;
+  detail?: { title: string; back: () => void };
 }
 
 function MovingTitle({
@@ -34,7 +37,7 @@ function MovingTitle({
   const motion = useAnimatedStyle(() => {
     const offset = clamp(offsets.value[index] ?? 1, -1, 1);
     return {
-      opacity: 1 - Math.abs(offset),
+      opacity: titleOpacity(offsets.value, index),
       transform: [{ translateX: reduced ? 0 : 25 * offset }],
     };
   });
@@ -49,7 +52,7 @@ function MovingTitle({
   );
 }
 
-export default function PageHeader({ routes, index, offsets, rightAction }: Props) {
+export default function PageHeader({ routes, index, offsets, rightAction, detail }: Props) {
   const tr = useTranslation();
   const insets = useSafeAreaInsets();
   const setIsSettingsOpen = useUIStore((s) => s.setIsSettingsOpen);
@@ -62,20 +65,26 @@ export default function PageHeader({ routes, index, offsets, rightAction }: Prop
       <View className="w-10 items-start">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={tr("打开侧边栏")}
-          onPress={() => setIsSettingsOpen(true)}
-          className={`p-2 -ml-2 rounded-full ${isDark ? 'active:bg-gray-700' : 'active:bg-gray-200'}`}
+          accessibilityLabel={detail ? tr('返回') : tr("打开侧边栏")}
+          onPress={detail ? detail.back : () => setIsSettingsOpen(true)}
+          android_ripple={{ color: isDark ? '#374151' : '#e5e7eb', borderless: false }}
+          style={{ width: 44, height: 40, marginLeft: -10, borderRadius: 20,
+            alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}
         >
-          <Ionicons name="menu" size={24} color={isDark ? '#D1D5DB' : '#374151'} />
+          <Ionicons name={detail ? 'chevron-back' : 'menu'} size={24} color={isDark ? '#D1D5DB' : '#374151'} />
         </Pressable>
       </View>
       <View
         accessible
         accessibilityRole="header"
-        accessibilityLabel={pageThemes[routes[index].name]?.title ?? routes[index].name}
+        accessibilityLabel={detail ? tr(detail.title) : pageThemes[routes[index].name]?.title ?? routes[index].name}
         className="flex-1 self-stretch justify-center items-center"
       >
-        {routes.map((r, i) => (
+        {detail ? (
+          <Animated.Text numberOfLines={1} style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#F3F4F6' : '#1F2937' }}>
+            {tr(detail.title)}
+          </Animated.Text>
+        ) : routes.map((r, i) => (
           <MovingTitle key={r.key} name={r.name} index={i} offsets={offsets} />
         ))}
       </View>

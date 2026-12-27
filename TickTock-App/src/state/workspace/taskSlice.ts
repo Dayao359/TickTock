@@ -1,5 +1,6 @@
 import { t as tr } from '@/shared/i18n';
 import { tasksApi } from '@/features/tasks/api/tasksApi';
+import { workspaceGeneration } from '@/features/local/context';
 import { getTodayStr, normalizeTask } from '@/shared/lib/taskUtils';
 import type { Priority, Task } from '@/shared/types';
 import type { TaskSlice, WorkspaceSlice } from '@/state/workspace/types';
@@ -49,6 +50,7 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
   tasks: [],
 
   addTask: async (title, groupId, details) => {
+    const epoch = workspaceGeneration;
     try {
       const response = await tasksApi.create({
         title, groupId: groupId || null,
@@ -58,7 +60,7 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
           repeat: details.repeat?.toUpperCase() as Uppercase<Task['repeat']> | undefined,
         }),
       });
-      if (!response.success) return null;
+      if (epoch !== workspaceGeneration || !response.success) return null;
       const task = normalizeTask(response.data);
       set((state) => ({ tasks: [task, ...state.tasks] }));
       return task;

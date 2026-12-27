@@ -159,7 +159,7 @@ export default function FocusTimer({ onNavigateToTask }: FocusTimerProps) {
   }, [apiClient, localCount, statsRevision]);
 
   // Keep the running timer independent of server history. The API only stores
-  // startedAt + duration, so retain the break label for sessions recorded here.
+  // startedAt + duration, so retain break labels for legacy sessions recorded here.
   const historyVersion = useRef(0);
   useEffect(() => {
     if (profileId) return;
@@ -193,30 +193,30 @@ export default function FocusTimer({ onNavigateToTask }: FocusTimerProps) {
   const modeLabel = mode === 'focus' ? '专注时间' : mode === 'shortBreak' ? '短休息' : '长休息';
   const modeColor = mode === 'focus' ? '#5B5FEF' : mode === 'shortBreak' ? '#10B981' : '#F59E0B';
 
-  const recordSession = useCallback(() => {
+  const recordSession = useCallback((completed: boolean) => {
+    const duration = completed ? totalSeconds : totalSeconds - timeLeft;
+    if (mode !== 'focus' || !startTimeRef.current || duration <= 0 || (!completed && duration < 60)) return;
     const session: FocusSession = {
       id: uid(),
-      type: mode === 'focus' ? 'focus' : 'break',
-      duration: totalSeconds - timeLeft,
-      startTime: startTimeRef.current || new Date().toISOString(),
+      type: 'focus',
+      duration,
+      startTime: startTimeRef.current,
       endTime: new Date().toISOString(),
-      taskId: mode === 'focus' ? selectedTaskId : null,
+      taskId: selectedTaskId,
     };
-    if (session.duration > 30) {
-      historyVersion.current++;
-      setSessions((prev) => [session, ...prev].slice(0, 100));
-      // 同步到 API
-      apiClient
-        .post('/focus-sessions', {
-          taskId: session.taskId,
-          duration: session.duration,
-          startedAt: session.startTime,
-          completed: true,
-        })
-        .catch(() => {
-          /* 静默处理 */
-        });
-    }
+    historyVersion.current++;
+    setSessions((prev) => [session, ...prev].slice(0, 100));
+    // 同步到 API
+    apiClient
+      .post('/focus-sessions', {
+        taskId: session.taskId,
+        duration: session.duration,
+        startedAt: session.startTime,
+        completed,
+      })
+      .catch(() => {
+        /* 静默处理 */
+      });
   }, [apiClient, mode, totalSeconds, timeLeft, selectedTaskId]);
 
   useEffect(() => {
@@ -227,7 +227,7 @@ export default function FocusTimer({ onNavigateToTask }: FocusTimerProps) {
           if (prev <= 1) {
             setIsRunning(false);
             clearInterval(intervalRef.current!);
-            recordSession();
+            recordSession(true);
             startTimeRef.current = '';
             if (mode === 'focus') {
               const newCompleted = completedSessions + 1;
@@ -260,7 +260,7 @@ export default function FocusTimer({ onNavigateToTask }: FocusTimerProps) {
   const skipPhase = () => {
     setIsRunning(false);
     if (intervalRef.current) clearInterval(intervalRef.current);
-    if (isRunning) recordSession();
+    if (isRunning) recordSession(false);
     startTimeRef.current = '';
     if (mode === 'focus') {
       const newCompleted = completedSessions + 1;
@@ -309,7 +309,7 @@ export default function FocusTimer({ onNavigateToTask }: FocusTimerProps) {
   const todaySessions = sessions.filter(
     (s) => s.type === 'focus' && s.startTime.slice(0, 10) === new Date().toISOString().slice(0, 10),
   );
-  const todayFocusMinutes = Math.round(todaySessions.reduce((sum, s) => sum + s.duration, 0) / 60);
+  const todayFocusMinutes = Math.floor(todaySessions.reduce((sum, s) => sum + s.duration, 0) / 60);
 
   // 圆环 SVG
   const radius = 120;

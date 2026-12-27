@@ -508,6 +508,7 @@ test('local stats bucket focus durations independently from task completions', a
       dailyCompletion: expect.arrayContaining([{ date: dateKey(day(1)), count: 1 }]),
       dailyFocus: Array.from({ length: 30 }, (_, i) => ({
         date: dateKey(day(29 - i)),
+        seconds: i === 15 ? 180 : 0,
         minutes: i === 15 ? 3 : 0,
       })),
     },
@@ -740,4 +741,26 @@ test('interrupted uploads resume per record and per account', async () => {
   expect(await upload('a@local.test')).toBe(2);
   await persistServer(null);
   expect(await upload('a@local.test')).toBe(0);
+});
+
+test('persists the next pomodoro phase and counts only the work against its task', async () => {
+  const taskId = await task('Read');
+  const options = { mode: 'pomodoro' as const, work: 1, short: 1, long: 3, rounds: 2, countdown: 60 };
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    await changeTimer(profile.id, 'start', 60, taskId, options);
+    clock.mockReturnValue(now + 61000);
+    await changeTimer(profile.id, 'finish', 60, taskId);
+    const waiting = await readTimer(profile.id);
+    expect(waiting).toMatchObject({ status: 'ready', cycle: { rest: true }, taskId });
+    await changeTimer(profile.id, 'start', 60, taskId, options);
+    clock.mockReturnValue(now + 130000);
+    await changeTimer(profile.id, 'finish', 60, taskId);
+    expect(await readTimer(profile.id)).toMatchObject({ status: 'ready', cycle: { rest: false, round: 2 } });
+    expect((await localRequest(profile.id, 'GET', '/focus-sessions/summary?taskId=' + taskId)).data)
+      .toEqual({ seconds: 60, sessions: 1 });
+  } finally {
+    clock.mockRestore();
+  }
 });

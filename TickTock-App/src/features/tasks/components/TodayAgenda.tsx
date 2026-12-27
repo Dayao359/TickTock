@@ -74,29 +74,48 @@ function AgendaSection({ section, rows, searching, reveal, children }: {
   const secondary = dark ? '#B1C0D1' : '#5D6B80';
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(searching || section !== 'future' || reveal);
-  const [mounted, setMounted] = useState(open);
+  const [measured, setMeasured] = useState(false);
+  const expanded = open || reveal;
   const progress = useSharedValue(open ? 1 : 0);
   const height = useSharedValue(0);
   useLayoutEffect(() => {
     if (reveal) setOpen(true);
-    if (open || reveal) setMounted(true);
-    progress.value = withTiming(open || reveal ? 1 : 0, {
-      duration: reduced || reveal ? 0 : 250, easing: Easing.bezier(0.2, 0, 0.2, 1),
+    if (reduced || reveal) {
+      progress.value = expanded ? 1 : 0;
+      if (!expanded) setMeasured(false);
+      return;
+    }
+    // The first layout of a newly mounted list must precede both animations.
+    if (!measured) {
+      if (!expanded) progress.value = 0;
+      return;
+    }
+    // A finished close may already be queued on JS when the user reopens.
+    let active = true;
+    const finishClose = () => { if (active) setMeasured(false); };
+    progress.value = withTiming(expanded ? 1 : 0, {
+      duration: 250, easing: Easing.bezier(0.2, 0, 0.2, 1),
     }, finished => {
-      if (finished && !open && !reveal) scheduleOnRN(setMounted, false);
+      if (finished && !expanded) scheduleOnRN(finishClose);
     });
-  }, [open, progress, reduced, reveal]);
+    return () => { active = false; };
+  }, [expanded, measured, progress, reduced, reveal]);
   const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${progress.value * 180}deg` }] }));
+  // Clip opaque cards. Fading their parent exposes Android elevation shadows.
   const content = useAnimatedStyle(() => ({
     height: progress.value === 1 ? 'auto' : height.value * progress.value,
-    opacity: Math.min(1, progress.value * 2),
+  }));
+  // Measure independently of the zero-height clip, then restore normal flow
+  // when open so completing a task still moves the following groups directly.
+  const listPosition = useAnimatedStyle(() => ({
+    position: progress.value === 1 ? 'relative' as const : 'absolute' as const,
   }));
   return (
     <View>
       <CompletionSlot leaving={removingHeader}>
         <Pressable accessibilityRole={count ? 'button' : 'header'}
           accessibilityLabel={count ? `${tr(heading.label)} ${count}` : tr('今天没有待办任务')}
-          accessibilityState={count ? { expanded: open } : undefined}
+          accessibilityState={count ? { expanded } : undefined}
           disabled={!count} onPress={() => setOpen(value => !value)}
           style={styles.heading} android_ripple={{ color: `${tone}12` }}>
           <AgendaIcon section={section} color={tone} />
@@ -107,14 +126,17 @@ function AgendaSection({ section, rows, searching, reveal, children }: {
           </Animated.View>
         </Pressable>
       </CompletionSlot>
-      {mounted && rows.length > 0 && (
-        <Animated.View pointerEvents={open ? 'auto' : 'none'} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-          accessibilityElementsHidden={!open} style={[styles.clip, content]}>
-          <View onLayout={event => { height.value = event.nativeEvent.layout.height; }} style={styles.rows}>
-            {children}
-          </View>
+      <Animated.View collapsable={false} pointerEvents={expanded ? 'auto' : 'none'}
+        importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+        accessibilityElementsHidden={!expanded} style={[styles.clip, content]}>
+        <Animated.View collapsable={false} style={[styles.rows, listPosition]} onLayout={event => {
+          const nextHeight = event.nativeEvent.layout.height;
+          height.value = nextHeight;
+          if (expanded && !measured && nextHeight > 0) setMeasured(true);
+        }}>
+          {(expanded || measured) && children}
         </Animated.View>
-      )}
+      </Animated.View>
     </View>
   );
 }
@@ -163,5 +185,5 @@ const styles = StyleSheet.create({
   number: { fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] },
   arrow: { width: 16, alignItems: 'center' },
   clip: { overflow: 'hidden', marginHorizontal: -12 },
-  rows: { paddingHorizontal: 12, flexShrink: 0 },
+  rows: { top: 0, left: 0, right: 0, paddingHorizontal: 12, flexShrink: 0 },
 });

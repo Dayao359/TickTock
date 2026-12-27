@@ -1,9 +1,10 @@
 import { useTranslation } from '@/shared/i18n';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 
 import { showToast } from '@/shared/components/ui/Toast';
 import BottomSheet from '@/shared/components/ui/BottomSheet';
+import { ActionRow } from '@/shared/components/ui/ActionRow';
 import { apiClient } from '@/shared/api/client';
 import { setSavedCredentials } from '@/shared/lib/storage';
 import { useAuthStore } from '@/state/auth/useAuthStore';
@@ -69,7 +70,11 @@ export default function PasswordChangeModal({
   };
 
   return (
-    <BottomSheet isOpen={visible} onClose={onClose}>
+    <BottomSheet isOpen={visible} onClose={onClose} footer={
+      <ActionRow dark={isDark}
+        secondary={{ label: tr("取消"), onPress: onClose }}
+        primary={{ label: saving ? tr("提交中…") : tr("确认"), disabled: saving, onPress: handleSubmit }} />
+    }>
       <View className="pt-2 pb-2">
         <Text className="text-xl font-bold" style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}>
           {tr("修改密码")}
@@ -106,22 +111,6 @@ export default function PasswordChangeModal({
           value={confirmPassword}
           onChangeText={setConfirmPassword}
         />
-      </View>
-      <View
-        className="flex-row"
-        style={{ borderTopWidth: 1, borderTopColor: isDark ? '#374151' : '#F3F4F6' }}
-      >
-        <Pressable onPress={onClose} className="flex-1 py-4 items-center">
-          <Text className="text-base" style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>
-            {tr("取消")}
-          </Text>
-        </Pressable>
-        <View style={{ width: 1, backgroundColor: isDark ? '#374151' : '#F3F4F6' }} />
-        <Pressable disabled={saving} onPress={handleSubmit} className="flex-1 py-4 items-center">
-          <Text className="text-base text-blue-600 font-semibold">
-            {saving ? tr("提交中…") : tr("确认")}
-          </Text>
-        </Pressable>
       </View>
     </BottomSheet>
   );

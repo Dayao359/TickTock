@@ -40,7 +40,7 @@ export default function TrashSection({ active, deleted, lists, bottom, refreshin
   return (
     <>
       <View style={{ flex: 1, paddingBottom: bottom }}>
-        <TaskSearch toolbar={controls.toolbar} active={active} accessibilityLabel={tr('搜索回收站中的任务')}
+        <TaskSearch leading={controls.selectAll} active={active} accessibilityLabel={tr('搜索回收站中的任务')}
           value={search} onChangeText={setSearch} />
         <EdgeScrollView edgeColor={dark ? '#111827' : '#F9FAFB'} {...scroll} nestedScrollEnabled keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}

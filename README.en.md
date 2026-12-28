@@ -56,13 +56,13 @@ On your phone, add “Outline the book club discussion” to your list and set a
 </p>
 <p align="center"><sub>Mobile web · Today’s tasks / Focus timer / Habit tracker</sub></p>
 
-## Android 1.2.1
+## Android 1.2.3
 
-- Today groups tasks by overdue, due today and upcoming. Search across tasks or within a list, and expand completed tasks in each list.
-- Long-press to select multiple tasks and mark them complete, reschedule them or move them to the trash. Select items in the trash to restore them or confirm permanent deletion.
-- Undoing a completion also removes the untouched next occurrence it just created. Unchecking later keeps that occurrence. Checking the task again won’t create a duplicate.
+- Create daily routines and reusable checklists. Check off steps on a task card without changing the template.
+- Use **+** to create a task or add an existing one to today’s plan. Hold the plan heading to reorder tasks.
+- Hold a task to select multiple items for rescheduling, completion or deletion. The app retries session verification after a temporary outage.
 
-[Release notes and downloads](https://github.com/Dayao359/TickTock/releases/tag/v1.2.1). If you self-host, [back up and upgrade the server](TickTock-Web/deployment/SELF_HOST.md) to enable the new recurring task behavior.
+[Release notes and downloads](https://github.com/Dayao359/TickTock/releases/tag/v1.2.3). If you self-host, [back up and upgrade the server](TickTock-Web/deployment/SELF_HOST.md).
 
 ## Choose where to keep your data
 

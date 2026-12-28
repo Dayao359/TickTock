@@ -18,7 +18,6 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -47,8 +46,10 @@ import { useUIStore } from '@/state/ui/useUIStore';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { setAppLanguage, useLanguage, useTranslation } from '@/shared/i18n';
 
+import { drawerTiming } from '@/shared/components/navigation/swipeMotion';
+
 const DRAWER_WIDTH = Math.min(Dimensions.get('window').width * 0.8, 380);
-const TIMING_CONFIG = { duration: 300, easing: Easing.out(Easing.cubic) };
+const TIMING_CONFIG = drawerTiming();
 
 interface SettingsDrawerProps {
   isOpen: boolean;

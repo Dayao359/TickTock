@@ -116,19 +116,16 @@ export async function clearServerState() {
 }
 
 export async function clearTokens(): Promise<void> {
-  await setResumePoint(null);
-  await store.deleteItemAsync(TOKEN_KEYS.ACCESS);
-  await store.deleteItemAsync(TOKEN_KEYS.REFRESH);
-  await store.deleteItemAsync(TOKEN_KEYS.AUTH);
+  await Promise.all([
+    store.deleteItemAsync(TOKEN_KEYS.ACCESS),
+    store.deleteItemAsync(TOKEN_KEYS.REFRESH),
+    store.deleteItemAsync(TOKEN_KEYS.AUTH),
+    setResumePoint(null),
+  ]);
 }
 
 export async function getAuthUser(): Promise<User | null> {
-  try {
-    return await readBound<User>(TOKEN_KEYS.AUTH);
-  } catch {
-    await store.deleteItemAsync(TOKEN_KEYS.AUTH);
-    return null;
-  }
+  return readBound<User>(TOKEN_KEYS.AUTH);
 }
 
 export async function setAuthUser(user: User): Promise<void> {

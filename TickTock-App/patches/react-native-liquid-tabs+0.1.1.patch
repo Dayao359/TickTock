@@ -1,4 +1,5 @@
 diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx
+index 8668474..b0cbe5e 100644
 --- a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx
 +++ b/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx
 @@ -1,7 +1,8 @@
@@ -11,7 +12,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    useAnimatedStyle,
    useDerivedValue,
    useFrameCallback,
-@@ -34,6 +35,7 @@
+@@ -34,6 +35,7 @@ const {
    Skia,
    TextAlign,
    drawAsImage,
@@ -19,7 +20,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    useFonts,
    vec,
  } = SkiaLib;
-@@ -47,6 +49,9 @@
+@@ -47,10 +49,14 @@ export interface GlassTabItem {
  export interface GlassTabBarProps {
    items: GlassTabItem[];
    activeIndex: number;
@@ -29,7 +30,12 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    onChange: (index: number) => void;
    /** Defaults to the system colour scheme. */
    dark?: boolean;
-@@ -172,7 +177,6 @@
+   activeColor?: string;
++  activeColors?: readonly string[];
+   inactiveColor?: string;
+   /** The screen colour behind the bar, shown inside the lens where it looks past the bar's edge. */
+   backgroundColor?: string;
+@@ -172,7 +178,6 @@ uniform float lift;
  uniform float band;
  uniform float distortion;
  uniform float magnify;
@@ -37,7 +43,26 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
  uniform float4 body;
  uniform float rim;
  uniform float motion;
-@@ -236,11 +240,7 @@
+@@ -183,6 +188,7 @@ uniform float flatten;
+ uniform float2 restCell;
+ uniform float4 pill;
+ uniform float4 pillColor;
++uniform float4 activeTint;
+ uniform float glow;
+ 
+ float sdCapsule(float2 p, float2 b) {
+@@ -195,7 +201,9 @@ half4 content(float2 p) {
+   float2 xy = p * pd;
+   float inDrop = lift > 0.01 ? smoothstep(0.5, -0.5, sdCapsule(p - center, halfSize)) : 0.0;
+   float inRest = step(restCell.x, p.x) * step(p.x, restCell.y);
+-  half4 row = mix(plainRow.eval(xy), selectedRow.eval(xy), half(max(inDrop, inRest)));
++  // Both textures include the same bevel. Only tint the glyphs inside the bar.
++  float inside = 1.0 - smoothstep(-2.5, -1.5, sdCapsule(p - barCenter, barHalf));
++  half4 row = mix(plainRow.eval(xy), selectedRow.eval(xy) * half4(activeTint), half(inside * max(inDrop, inRest)));
+   half4 under = half4(pillColor) * half(smoothstep(0.5, -0.5, sdCapsule(p - pill.xy, pill.zw)));
+   under += half4(glow) * half(smoothstep(0.5, -0.5, sdCapsule(p - barCenter, barHalf))) * (1.0 - under.a);
+   return row + under * (1.0 - row.a);
+@@ -236,11 +244,7 @@ half4 main(float2 xy) {
    float barEdge = barHalf.y - 1.0;
    src.y = mix(src.y, clamp(src.y, barCenter.y - barEdge, barCenter.y + barEdge), flatten);
  
@@ -50,7 +75,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
  
    // Where the bent view runs past the bar's edge, show the page there instead of the bar's glass
    // (the native blur is under this canvas, so it's painted over with the page colour).
-@@ -274,6 +274,8 @@
+@@ -274,9 +278,11 @@ half4 main(float2 xy) {
  export function GlassTabBar({
    items,
    activeIndex,
@@ -58,8 +83,22 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
 +  onTabTap,
    onChange,
    dark,
-   activeColor: activeColorProp,
-@@ -293,7 +295,9 @@
+-  activeColor: activeColorProp,
++  activeColor: activeColorProp, activeColors,
+   inactiveColor: inactiveColorProp,
+   backgroundColor,
+   labelFont,
+@@ -286,14 +292,18 @@ export function GlassTabBar({
+   const scheme = useColorScheme();
+   const isDark = dark ?? scheme === "dark";
+   const defaults = isDark ? DEFAULT_COLORS.dark : DEFAULT_COLORS.light;
+-  const activeColor = activeColorProp ?? defaults.active;
++  // Rasterize selected glyphs once. The lens position drives their colour on the UI thread.
++  const activeColor = activeColors?.length ? "#FFFFFF" : (activeColorProp ?? defaults.active);
++  const palette = useMemo(() => activeColors?.length ? activeColors.map(c => premultiplied(c, 1)) : [[1, 1, 1, 1]], [activeColors]);
+   const inactiveColor = inactiveColorProp ?? defaults.inactive;
+   // Callers often rebuild `items` every render; everything drawn from them is keyed on their content.
+   const itemsKey = items
      .map((item) => `${item.key}\u0000${item.label}\u0000${item.icon.stroke}\u0000${item.icon.solid ?? ""}`)
      .join("\u0001");
    const page = useMemo(() => premultiplied(backgroundColor ?? defaults.background, 1), [backgroundColor, defaults.background]);
@@ -70,7 +109,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    const k = tabBarScale(windowWidth);
    const HEIGHT = Math.round(TAB_BAR_HEIGHT * k);
    const INSET = BASE_INSET * k;
-@@ -323,6 +327,7 @@
+@@ -323,6 +333,7 @@ export function GlassTabBar({
    // ms since the last press, counted by the frame callback.
    const sincePress = useSharedValue(0);
    const dragging = useSharedValue(false);
@@ -78,7 +117,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    const lastIndex = useSharedValue(activeIndex);
    // Goal and finger x at press, and whether the press has become a drag.
    const anchorX = useSharedValue(0);
-@@ -482,6 +487,49 @@
+@@ -482,6 +493,49 @@ export function GlassTabBar({
      startLiquid();
    }, [activeIndex, awaitedIndex, dragging, goal, lastIndex, liquidRunning, pickedIndex, restIndex, settledOn, slot, x]);
  
@@ -128,7 +167,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
    const indexAt = (px: number) => {
      "worklet";
      return Math.min(items.length - 1, Math.max(0, Math.floor((px - INSET) / Math.max(1, slot))));
-@@ -492,17 +540,8 @@
+@@ -492,17 +546,8 @@ export function GlassTabBar({
    const pan = Gesture.Pan()
      .minDistance(0)
      .onBegin((event) => {
@@ -148,7 +187,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
        const index = indexAt(event.x);
        const home = INSET + index * slot;
        anchorX.set(home);
-@@ -524,6 +563,9 @@
+@@ -524,6 +569,9 @@ export function GlassTabBar({
        const index = indexAt(target + slot / 2);
        lastIndex.set(index);
      })
@@ -158,7 +197,19 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
      .onFinalize(() => {
        const index = lastIndex.get();
        const target = INSET + index * slot;
-@@ -568,7 +610,6 @@
+@@ -557,6 +605,11 @@ export function GlassTabBar({
+     // The drop may grow past the bar's ends only as far as it has widened.
+     const give = w * (slot / 2) * GROW_X;
+     const cx = BLEED + x.get() + slot / 2;
++    const position = Math.max(0, Math.min(palette.length - 1, (x.get() - INSET) / Math.max(slot, 1)));
++    const start = Math.floor(position);
++    const end = Math.min(start + 1, palette.length - 1);
++    const blend = position - start;
++    const activeTint = palette[start].map((v, i) => v + (palette[end][i] - v) * blend);
+     const hx = (slot / 2) * (1 + w * GROW_X) * (1 + FLAT_WIDEN * f - TALL_NARROW * tl);
+     const left = Math.max(cx - hx, BLEED + INSET - give);
+     const right = Math.min(cx + hx, BLEED + width - INSET + give);
+@@ -568,7 +621,6 @@ export function GlassTabBar({
        band: halfY * 0.6,
        distortion: RIM_BEND * k,
        magnify: MAGNIFY,
@@ -166,7 +217,15 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
        body: isDark ? BODY_DARK : BODY_LIGHT,
        rim: isDark ? 0.45 : 0.7,
        motion,
-@@ -694,9 +735,28 @@
+@@ -581,6 +633,7 @@ export function GlassTabBar({
+       restCell: l > REST_HANDOFF ? [0, -1] : [BLEED + INSET + slot * restIndex.get(), BLEED + INSET + slot * (restIndex.get() + 1)],
+       // At rest the drop is the selected tab's pill: its own shape, tinted, fading out as it lifts.
+       pill: [(left + right) / 2, BLEED + HEIGHT / 2, Math.max(PILL_H / 2, (right - left) / 2), halfY],
++      activeTint,
+       pillColor: (isDark ? PILL_DARK : PILL_LIGHT).map((c, i) => (c * (1 - fl) + (isDark ? FLASH_DARK : FLASH_LIGHT)[i] * fl) * (1 - l)),
+       glow: press.get() * (isDark ? 0.05 : 0.12),
+     };
+@@ -694,9 +747,28 @@ export function GlassTabBar({
    // an idle bar never draws again, so it stays empty until touched. Repaint once it's on screen.
    useEffect(() => {
      if (!canvasReady) return;
@@ -198,7 +257,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
  
    return (
      <Animated.View
-@@ -707,8 +767,8 @@
+@@ -707,8 +779,8 @@ export function GlassTabBar({
        <GlassSurface dark={isDark} radius={HEIGHT / 2} blurTarget={blurTarget} clearing={press} />
  
        {canvasReady ? (
@@ -209,7 +268,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
              <Fill>
                <Shader source={LENS} uniforms={uniforms}>
                  <ImageShader image={rows.plain} x={0} y={0} width={rows.plain.width()} height={rows.plain.height()} fit="fill" />
-@@ -729,7 +789,7 @@
+@@ -729,7 +801,7 @@ export function GlassTabBar({
                accessibilityLabel={item.label}
                accessibilityState={{ selected: index === activeIndex }}
                accessibilityActions={ACTIVATE}
@@ -219,6 +278,7 @@ diff --git a/node_modules/react-native-liquid-tabs/src/GlassTabBar.tsx b/node_mo
              />
            ))}
 diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_modules/react-native-liquid-tabs/build/GlassTabBar.js
+index c2b239b..f94b3ae 100644
 --- a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js
 +++ b/node_modules/react-native-liquid-tabs/build/GlassTabBar.js
 @@ -1,13 +1,13 @@
@@ -238,7 +298,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
  export const DEFAULT_COLORS = {
      dark: { active: "#FFFFFF", inactive: "rgba(235,235,245,0.6)", background: "#000000" },
      light: { active: "#0E1018", inactive: "rgba(60,60,67,0.6)", background: "#FFFFFF" },
-@@ -115,7 +115,6 @@
+@@ -115,7 +115,6 @@ uniform float lift;
  uniform float band;
  uniform float distortion;
  uniform float magnify;
@@ -246,7 +306,26 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
  uniform float4 body;
  uniform float rim;
  uniform float motion;
-@@ -179,11 +178,7 @@
+@@ -126,6 +125,7 @@ uniform float flatten;
+ uniform float2 restCell;
+ uniform float4 pill;
+ uniform float4 pillColor;
++uniform float4 activeTint;
+ uniform float glow;
+ 
+ float sdCapsule(float2 p, float2 b) {
+@@ -138,7 +138,9 @@ half4 content(float2 p) {
+   float2 xy = p * pd;
+   float inDrop = lift > 0.01 ? smoothstep(0.5, -0.5, sdCapsule(p - center, halfSize)) : 0.0;
+   float inRest = step(restCell.x, p.x) * step(p.x, restCell.y);
+-  half4 row = mix(plainRow.eval(xy), selectedRow.eval(xy), half(max(inDrop, inRest)));
++  // Both textures include the same bevel. Only tint the glyphs inside the bar.
++  float inside = 1.0 - smoothstep(-2.5, -1.5, sdCapsule(p - barCenter, barHalf));
++  half4 row = mix(plainRow.eval(xy), selectedRow.eval(xy) * half4(activeTint), half(inside * max(inDrop, inRest)));
+   half4 under = half4(pillColor) * half(smoothstep(0.5, -0.5, sdCapsule(p - pill.xy, pill.zw)));
+   under += half4(glow) * half(smoothstep(0.5, -0.5, sdCapsule(p - barCenter, barHalf))) * (1.0 - under.a);
+   return row + under * (1.0 - row.a);
+@@ -179,11 +181,7 @@ half4 main(float2 xy) {
    float barEdge = barHalf.y - 1.0;
    src.y = mix(src.y, clamp(src.y, barCenter.y - barEdge, barCenter.y + barEdge), flatten);
  
@@ -259,16 +338,22 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
  
    // Where the bent view runs past the bar's edge, show the page there instead of the bar's glass
    // (the native blur is under this canvas, so it's painted over with the page colour).
-@@ -213,7 +208,7 @@
+@@ -213,18 +211,22 @@ half4 main(float2 xy) {
   * iOS 26-style floating tab bar: native glass behind, and a Skia layer whose droplet refracts
   * the real icons in place while dragging, then snaps to the nearest tab.
   */
 -export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: activeColorProp, inactiveColor: inactiveColorProp, backgroundColor, labelFont, blurTarget, style, }) {
-+export function GlassTabBar({ items, activeIndex, pagerGesture, onTabTap, onChange, dark, activeColor: activeColorProp, inactiveColor: inactiveColorProp, backgroundColor, labelFont, blurTarget, style, }) {
++export function GlassTabBar({ items, activeIndex, pagerGesture, onTabTap, onChange, dark, activeColor: activeColorProp, activeColors, inactiveColor: inactiveColorProp, backgroundColor, labelFont, blurTarget, style, }) {
      const scheme = useColorScheme();
      const isDark = dark ?? scheme === "dark";
      const defaults = isDark ? DEFAULT_COLORS.dark : DEFAULT_COLORS.light;
-@@ -224,7 +219,9 @@
+-    const activeColor = activeColorProp ?? defaults.active;
++    // Rasterize selected glyphs once. The lens position drives their colour on the UI thread.
++    const activeColor = activeColors?.length ? "#FFFFFF" : (activeColorProp ?? defaults.active);
++    const palette = useMemo(() => activeColors?.length ? activeColors.map(c => premultiplied(c, 1)) : [[1, 1, 1, 1]], [activeColors]);
+     const inactiveColor = inactiveColorProp ?? defaults.inactive;
+     // Callers often rebuild `items` every render; everything drawn from them is keyed on their content.
+     const itemsKey = items
          .map((item) => `${item.key}\u0000${item.label}\u0000${item.icon.stroke}\u0000${item.icon.solid ?? ""}`)
          .join("\u0001");
      const page = useMemo(() => premultiplied(backgroundColor ?? defaults.background, 1), [backgroundColor, defaults.background]);
@@ -279,7 +364,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
      const k = tabBarScale(windowWidth);
      const HEIGHT = Math.round(TAB_BAR_HEIGHT * k);
      const INSET = BASE_INSET * k;
-@@ -253,6 +250,7 @@
+@@ -253,6 +255,7 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
      // ms since the last press, counted by the frame callback.
      const sincePress = useSharedValue(0);
      const dragging = useSharedValue(false);
@@ -287,7 +372,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
      const lastIndex = useSharedValue(activeIndex);
      // Goal and finger x at press, and whether the press has become a drag.
      const anchorX = useSharedValue(0);
-@@ -413,6 +411,50 @@
+@@ -413,6 +416,50 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
          });
          startLiquid();
      }, [activeIndex, awaitedIndex, dragging, goal, lastIndex, liquidRunning, pickedIndex, restIndex, settledOn, slot, x]);
@@ -338,7 +423,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
      const indexAt = (px) => {
          "worklet";
          return Math.min(items.length - 1, Math.max(0, Math.floor((px - INSET) / Math.max(1, slot))));
-@@ -422,18 +464,8 @@
+@@ -422,18 +469,8 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
      const pan = Gesture.Pan()
          .minDistance(0)
          .onBegin((event) => {
@@ -359,7 +444,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
          const index = indexAt(event.x);
          const home = INSET + index * slot;
          anchorX.set(home);
-@@ -456,6 +488,9 @@
+@@ -456,6 +493,9 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
          const index = indexAt(target + slot / 2);
          lastIndex.set(index);
      })
@@ -369,7 +454,19 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
          .onFinalize(() => {
          const index = lastIndex.get();
          const target = INSET + index * slot;
-@@ -499,7 +534,6 @@
+@@ -488,6 +528,11 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
+         // The drop may grow past the bar's ends only as far as it has widened.
+         const give = w * (slot / 2) * GROW_X;
+         const cx = BLEED + x.get() + slot / 2;
++        const position = Math.max(0, Math.min(palette.length - 1, (x.get() - INSET) / Math.max(slot, 1)));
++        const start = Math.floor(position);
++        const end = Math.min(start + 1, palette.length - 1);
++        const blend = position - start;
++        const activeTint = palette[start].map((v, i) => v + (palette[end][i] - v) * blend);
+         const hx = (slot / 2) * (1 + w * GROW_X) * (1 + FLAT_WIDEN * f - TALL_NARROW * tl);
+         const left = Math.max(cx - hx, BLEED + INSET - give);
+         const right = Math.min(cx + hx, BLEED + width - INSET + give);
+@@ -499,7 +544,6 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
              band: halfY * 0.6,
              distortion: RIM_BEND * k,
              magnify: MAGNIFY,
@@ -377,7 +474,15 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
              body: isDark ? BODY_DARK : BODY_LIGHT,
              rim: isDark ? 0.45 : 0.7,
              motion,
-@@ -593,14 +627,33 @@
+@@ -512,6 +556,7 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
+             restCell: l > REST_HANDOFF ? [0, -1] : [BLEED + INSET + slot * restIndex.get(), BLEED + INSET + slot * (restIndex.get() + 1)],
+             // At rest the drop is the selected tab's pill: its own shape, tinted, fading out as it lifts.
+             pill: [(left + right) / 2, BLEED + HEIGHT / 2, Math.max(PILL_H / 2, (right - left) / 2), halfY],
++            activeTint,
+             pillColor: (isDark ? PILL_DARK : PILL_LIGHT).map((c, i) => (c * (1 - fl) + (isDark ? FLASH_DARK : FLASH_LIGHT)[i] * fl) * (1 - l)),
+             glow: press.get() * (isDark ? 0.05 : 0.12),
+         };
+@@ -593,14 +638,33 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
      useEffect(() => {
          if (!canvasReady)
              return;
@@ -416,7 +521,7 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
              <Fill>
                <Shader source={LENS} uniforms={uniforms}>
                  <ImageShader image={rows.plain} x={0} y={0} width={rows.plain.width()} height={rows.plain.height()} fit="fill"/>
-@@ -612,7 +665,7 @@
+@@ -612,7 +676,7 @@ export function GlassTabBar({ items, activeIndex, onChange, dark, activeColor: a
  
        <GestureDetector gesture={pan}>
          <View style={[styles.row, { paddingHorizontal: INSET }]}>
@@ -425,10 +530,18 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.js b/node_m
          </View>
        </GestureDetector>
      </Animated.View>);
+@@ -629,4 +693,4 @@ const styles = StyleSheet.create({
+     row: { flex: 1, flexDirection: "row" },
+     item: { flex: 1 },
+ });
+-//# sourceMappingURL=GlassTabBar.js.map
+\ No newline at end of file
++//# sourceMappingURL=GlassTabBar.js.map
 diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.d.ts b/node_modules/react-native-liquid-tabs/build/GlassTabBar.d.ts
+index 4cc6704..d2c0b16 100644
 --- a/node_modules/react-native-liquid-tabs/build/GlassTabBar.d.ts
 +++ b/node_modules/react-native-liquid-tabs/build/GlassTabBar.d.ts
-@@ -9,6 +9,9 @@
+@@ -9,10 +9,14 @@ export interface GlassTabItem {
  export interface GlassTabBarProps {
      items: GlassTabItem[];
      activeIndex: number;
@@ -438,7 +551,12 @@ diff --git a/node_modules/react-native-liquid-tabs/build/GlassTabBar.d.ts b/node
      onChange: (index: number) => void;
      /** Defaults to the system colour scheme. */
      dark?: boolean;
-@@ -38,5 +41,5 @@
+     activeColor?: string;
++    activeColors?: readonly string[];
+     inactiveColor?: string;
+     /** The screen colour behind the bar, shown inside the lens where it looks past the bar's edge. */
+     backgroundColor?: string;
+@@ -38,5 +42,5 @@ export declare const DEFAULT_COLORS: {
   * iOS 26-style floating tab bar: native glass behind, and a Skia layer whose droplet refracts
   * the real icons in place while dragging, then snaps to the nearest tab.
   */

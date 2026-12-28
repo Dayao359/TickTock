@@ -11,6 +11,7 @@ import { authApi } from '@/features/auth/api/authApi';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import {
   getAccessToken,
+  getAuthUser,
   getAutoLogin,
   getPrivacyConsent,
   savePrivacyConsent,
@@ -50,6 +51,9 @@ interface AuthState {
   sendRegisterCode: (email: string) => Promise<{ ok: boolean; message?: string }>;
   getSavedCredentials: () => Promise<{ email: string; password: string } | null>;
   setSavedCredentials: (email: string, password: string, remember: boolean) => Promise<void>;
+  sessionPending: boolean;
+  verifying: boolean;
+  retrySession: () => Promise<void>;
   verifySession: () => Promise<void>;
   forgotPassword: (email: string) => Promise<{ ok: boolean; message?: string }>;
   resetPasswordByCode: (
@@ -111,7 +115,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw Error(tr("保存服务器地址失败，请重试。"));
       }
       set(state => ({
-        serverRevision: state.serverRevision + 1, syncPending: false,
+        serverRevision: state.serverRevision + 1, sessionPending: false, verifying: false, syncPending: false,
         user: null, localId: null, isAuthenticated: false,
       }));
     } finally {
@@ -140,7 +144,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     assertCurrent(epoch);
     selectWorkspace(null);
     useWorkspaceStore.getState().clearAll();
-    set({ user, localId: null, isAuthenticated: true, syncPending: profile?.mode === 'pending', loading: false });
+    set({ sessionPending: false, verifying: false, user, localId: null, isAuthenticated: true, syncPending: profile?.mode === 'pending', loading: false });
   },
   localId: null,
   syncPending: false,
@@ -152,6 +156,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     selectWorkspace(profile.id);
     useWorkspaceStore.getState().clearAll();
     set({
+      sessionPending: false, verifying: false,
       user: { ...profile, email: '' },
       localId: profile.id,
       syncPending: false,
@@ -206,8 +211,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   clearSession: async () => {
     if (localProfileId) return;
     selectWorkspace(null);
+    const generation = workspaceGeneration;
     await clearTokens();
-    set({ user: null, isAuthenticated: false, loading: false });
+    if (generation !== workspaceGeneration) return;
+    set({ sessionPending: false, verifying: false, user: null, isAuthenticated: false, loading: false });
     useWorkspaceStore.getState().clearAll();
   },
 
@@ -334,25 +341,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return;
       }
     }
-    const [token, autoLogin] = await Promise.all([getAccessToken(), getAutoLogin()]);
-    if (token && autoLogin === 'false') {
-      await clearTokens();
-      set({ user: null, isAuthenticated: false, loading: false });
-      return;
-    }
-    if (token) {
-      try {
-        const res = await authApi.getMe();
-        if (res.success) {
-          await setAuthUser(res.data.user);
-          set({ user: res.data.user, isAuthenticated: true, loading: false });
-          return;
-        }
-      } catch {
-        /* session verification failed */
+    await get().retrySession();
+  },
+
+  sessionPending: false,
+  verifying: false,
+  retrySession: async () => {
+    const state = get();
+    if (switching || !state.privacyAccepted || state.verifying || state.isAuthenticated || localProfileId ||
+        (!state.loading && !state.sessionPending)) return;
+    const generation = workspaceGeneration;
+    const current = () => generation === workspaceGeneration && get().privacyAccepted && !localProfileId;
+    set({ verifying: true });
+    try {
+      const [token, autoLogin] = await Promise.all([getAccessToken(), getAutoLogin()]);
+      if (!current()) return;
+      if (!token || autoLogin === 'false') {
+        if (token) await clearTokens();
+        if (current()) set({ sessionPending: false, user: null, isAuthenticated: false });
+        return;
       }
-      await clearTokens();
+      const owner = await getAuthUser();
+      if (!current()) return;
+      const res = await authApi.getMe(true);
+      if (!current()) return;
+      if (!res.success || !res.data?.user?.id) throw Error(tr("暂时无法连接 TickTock。"));
+      if (owner?.id && owner.id !== res.data.user.id) return await get().clearSession();
+      await setAuthUser(res.data.user);
+      if (current()) set({ sessionPending: false, user: res.data.user, isAuthenticated: true });
+    } catch (error) {
+      if (!current()) return;
+      if (isAxiosError(error) && error.response?.status === 401) return await get().clearSession();
+      // No cached identity is trusted until the server confirms it.
+      set({ sessionPending: true, user: null, isAuthenticated: false });
+    } finally {
+      if (generation === workspaceGeneration) set({ loading: false, verifying: false });
     }
-    set({ user: null, isAuthenticated: false, loading: false });
   },
 }));

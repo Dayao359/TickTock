@@ -53,7 +53,8 @@ function LoginForm({ edit }: { edit: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [auto, setAuto] = useState(false);
+  const { sessionPending, verifying, retrySession, clearSession } = useAuthStore();
+  const [auto, setAuto] = useState<boolean | null>(null);
   const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savingConsent, setSavingConsent] = useState(false);
@@ -76,13 +77,13 @@ function LoginForm({ edit }: { edit: () => void }) {
   useEffect(() => {
     (async () => {
       const [automatic, saved] = await Promise.all([getAutoLogin(), getSavedCredentials()]);
-      setAuto(automatic === 'true');
+      setAuto(automatic === null ? Platform.OS === 'android' : automatic === 'true');
       if (saved) {
         setEmail(saved.email);
         setPassword(saved.password);
         setRemember(true);
       }
-    })();
+    })().catch(() => setAuto(false));
   }, [getSavedCredentials]);
 
   const toggleConsent = async () => {
@@ -100,6 +101,7 @@ function LoginForm({ edit }: { edit: () => void }) {
   const handleLogin = async () => {
     if (busy || submitting.current) return;
     if (!privacyAccepted) return showDialog(tr("隐私政策"), tr(consentPrompt));
+    if (auto === null) return;
     if (!next && (!email.trim() || !password.trim())) {
       showDialog(tr("提示"), tr("请输入邮箱和密码"));
       return;
@@ -141,6 +143,21 @@ function LoginForm({ edit }: { edit: () => void }) {
       setLoading(false);
     }
   };
+
+  if (sessionPending) return (
+    <View className="flex-1 items-center justify-center bg-white px-8">
+      <Text className="mb-4 text-base text-gray-700">{tr("暂时无法连接 TickTock。")}</Text>
+      <Pressable accessibilityRole="button" disabled={verifying} onPress={() => void retrySession()}
+        className="rounded-xl bg-blue-500 px-8 py-3">
+        <Text className="font-bold text-white">{verifying ? tr("正在验证登录状态…") : tr("重试")}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={verifying} onPress={() => void clearSession()}
+        className="mt-3 p-3">
+        <Text className="text-blue-600">{tr("重新登录")}</Text>
+      </Pressable>
+      <ModeEntry busy={verifying} />
+    </View>
+  );
 
   return (
     <KeyboardSafeScrollView
@@ -248,11 +265,11 @@ function LoginForm({ edit }: { edit: () => void }) {
           style={{ minHeight: 48, marginBottom: 14, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 14 }} />}
         <View className="flex-row justify-between items-center mb-2">
           <Checkbox label={tr("记住我")} checked={remember} onPress={() => setRemember(!remember)} disabled={busy} />
-          <Checkbox label={tr("自动登录")} checked={auto} onPress={() => setAuto(!auto)} disabled={busy} />
+          <Checkbox label={tr("自动登录")} checked={auto ?? false} onPress={() => setAuto(!auto)} disabled={busy || auto === null} />
         </View>
 
         {/* Login Button */}
-        <LoginButton busy={loading} disabled={busy} onPress={handleLogin} />
+        <LoginButton busy={loading} disabled={busy || (privacyAccepted && auto === null)} onPress={handleLogin} />
 
         {/* Register Link */}
         <View className="flex-row justify-center items-center mt-2">

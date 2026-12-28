@@ -69,6 +69,8 @@ const items: GlassTabItem[] = [
   },
 ];
 
+const tabColors = items.map(item => pageThemes[item.key].color);
+
 export default function BottomTabs({
   activeTab,
   onTabPress,
@@ -121,7 +123,8 @@ export default function BottomTabs({
       pagerGesture={pagerGesture}
       blurTarget={blurTarget}
       dark={isDark}
-      activeColor={pageThemes[activeTab]?.color ?? pageThemes.tasks.color}
+      activeColors={tabColors}
+      hideOnKeyboard={false}
       inactiveColor={isDark ? '#AAB1BD' : '#68737D'}
       backgroundColor={isDark ? '#111827' : '#F9FAFB'}
     />

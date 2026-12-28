@@ -44,7 +44,7 @@ export default function TaskListDetail({ group, active, onBack, onBlockChange }:
   const addButton = useRef<View>(null);
   const scroll = useScrollMemory('list-' + group.id);
   const shown = query ? tasks.filter(task => matchesTask(task, query)) : tasks;
-  const controls = useTaskControls({ active, rows: shown });
+  const controls = useTaskControls({ active, rows: shown, scroll: scroll.ref });
   const { selected, blocked, swipeBack } = controls;
   useLayoutEffect(() => {
     onBlockChange(blocked, swipeBack);
@@ -63,14 +63,11 @@ export default function TaskListDetail({ group, active, onBack, onBlockChange }:
           <Ionicons name="chevron-back" size={22} color={isDark ? '#A5BDE3' : '#50698E'} />
         </Pressable>
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: foreground }]}>{group.label}</Text>
-        {!selected && <Pressable accessibilityRole="button" style={styles.action} disabled={!shown.length} onPress={() => controls.start()}>
-          <Text style={{ color: isDark ? '#90B5FF' : '#2765DB', opacity: shown.length ? 1 : 0.5 }}>{tr('多选')}</Text>
-        </Pressable>}
       </View>
-      <TaskSearch toolbar={controls.toolbar} active={active} accessibilityLabel={tr('搜索当前清单中的任务')}
+      <TaskSearch active={active} accessibilityLabel={tr('搜索当前清单中的任务')}
         value={search} onChangeText={setSearch} />
       <EdgeScrollView edgeColor={background} {...scroll} nestedScrollEnabled className="flex-1 px-4"
-        contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }} keyboardShouldPersistTaps="handled">
+        contentContainerStyle={{ paddingBottom: Math.max(fabPosition.bottom + 64, controls.stepInset + 24) }} keyboardShouldPersistTaps="handled">
         {!!tasks.length && !query && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 3, minHeight: 40 }}>
             <Text style={{ color: foreground, fontSize: 13 }}>{tr('清单进度')}</Text>
@@ -155,5 +152,4 @@ const styles = StyleSheet.create({
   icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   track: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },
-  action: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' },
 });

@@ -12,7 +12,7 @@ import { showToast } from '@/shared/components/ui/Toast';
 import { Platform } from 'react-native';
 import { fetch } from 'expo/fetch';
 import { activeServer, restoreServer, serverUnavailable } from '@/shared/config/server';
-import { getTokens, setAccessToken } from '@/shared/lib/storage';
+import { getAuthUser, getTokens, setAccessToken } from '@/shared/lib/storage';
 
 interface ApiErrorPayload {
   error?: {
@@ -135,12 +135,13 @@ axiosClient.interceptors.request.use(async (config) => {
   return config;
 });
 
+class InvalidSession extends Error {}
 const refreshing = new Map<number, Promise<void>>();
 async function rotate(request: RetryableRequestConfig, generation: number) {
   try {
-    const previous = await getTokens();
+    const [previous, owner] = await Promise.all([getTokens(), getAuthUser()]);
     assertCurrent(generation);
-    if (!previous || (native && !previous.refreshToken)) throw Error('Session expired');
+    if (!previous || (native && !previous.refreshToken)) throw new InvalidSession();
     // Another response may already have rotated this same session.
     if (request.headers.Authorization !== `Bearer ${previous.accessToken}`) return;
     const result = await axios.post(
@@ -148,13 +149,18 @@ async function rotate(request: RetryableRequestConfig, generation: number) {
       native ? { refreshToken: previous.refreshToken } : undefined,
       { ...transport, timeout: 15000, headers: { ...transport.headers, 'X-Requested-With': 'XMLHttpRequest' } },
     );
-    const { accessToken, refreshToken } = result.data.data;
-    if (!accessToken || (native && !refreshToken)) throw Error('Invalid session');
     assertCurrent(generation);
+    const { accessToken, refreshToken, user } = result.data?.data ?? {};
+    if (!result.data?.success || !user?.id) throw Error(tr("登录响应不完整"));
+    if (!owner?.id || owner.id !== user.id) throw new InvalidSession();
+    if (!accessToken || (native && !refreshToken)) throw Error('Invalid session');
     await setAccessToken(accessToken, native ? refreshToken : undefined);
   } catch (error) {
-    if (generation !== workspaceGeneration) throw error;
-    const { useAuthStore } = await import('@/state/auth/useAuthStore');
+    if (generation !== workspaceGeneration || !(error instanceof InvalidSession ||
+      (isAxiosError(error) && error.response?.status === 401))) throw error;
+    // Resolve lazily to avoid the auth store's circular dependency on this client.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { useAuthStore }: typeof import('@/state/auth/useAuthStore') = require('@/state/auth/useAuthStore');
     if (generation === workspaceGeneration) await useAuthStore.getState().clearSession();
     throw error;
   } finally {

@@ -6,7 +6,7 @@ import { localProfileId, workspaceGeneration } from '@/features/local/context';
 import { t as tr } from '@/shared/i18n';
 import { assertRepeatUndoSupported, assertScheduleSupported, needsWorkCalendar } from './workCalendar';
 
-type CreateTask = Pick<Task, 'title'> & Partial<Pick<Task, 'groupId' | 'content' | 'date' | 'tags' | 'attachments' |
+type CreateTask = Pick<Task, 'title'> & Partial<Pick<Task, 'subtasks' | 'groupId' | 'content' | 'date' | 'tags' | 'attachments' |
   'repeatDays' | 'repeatAnchor' | 'repeatMonth' | 'repeatInterval' | 'repeatUnit' | 'restPolicy' |
   'legalWorkday' | 'scheduleZone' | 'reminder'>> & {
   priority?: Uppercase<Task['priority']>;

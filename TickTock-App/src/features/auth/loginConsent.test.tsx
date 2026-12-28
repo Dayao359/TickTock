@@ -1,5 +1,7 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fetch } from 'expo/fetch';
+import { Platform } from 'react-native';
+import { nativeLogin } from './nativeUac';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import LoginScreen from './screens/LoginScreen';
 import { getLoginProvider } from './uac';
@@ -10,7 +12,7 @@ import { showDialog } from '@/shared/components/ui/AppDialog';
 
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({ Link: 'Link', useRouter: () => ({ navigate: mockNavigate }), useNavigation: () => ({ isFocused: () => true }) }));
-jest.mock('./nativeUac', () => ({}));
+jest.mock('./nativeUac', () => ({ nativeLogin: jest.fn(), prepareNativeLogin: jest.fn() }));
 jest.mock('./uac', () => ({ getLoginProvider: jest.fn(), loginError: String }));
 jest.mock('./api/authApi', () => ({ authApi: { login: jest.fn(), logout: jest.fn(), getMe: jest.fn() } }));
 jest.mock('@/shared/api/client', () => ({ apiClient: {} }));
@@ -81,6 +83,35 @@ it('requires an explicit choice on upgrade with an existing token or local profi
   expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, localId: null, privacyAccepted: false });
   expect(enterProfile).not.toHaveBeenCalled();
   expect(authApi.getMe).not.toHaveBeenCalled();
+});
+
+it.each(['local', 'uac'] as const)('defaults Android auto-login independently of remember for %s', async mode => {
+  const original = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  try {
+    await useAuthStore.getState().setPrivacyAccepted(true);
+    jest.mocked(getLoginProvider).mockResolvedValue({ mode });
+    jest.mocked(nativeLogin).mockResolvedValue(null);
+    jest.mocked(authApi.login).mockResolvedValue({ success: true, data: { user: account, accessToken: 'test' } });
+    const view = render(<LoginScreen />);
+    const automatic = view.getByRole('checkbox', { name: '自动登录' });
+    await waitFor(() => expect(automatic).toBeChecked());
+    expect(view.getByRole('checkbox', { name: '记住我' })).not.toBeChecked();
+    fireEvent.changeText(view.getByPlaceholderText('请输入邮箱或用户名'), account.email);
+    fireEvent.changeText(view.getByPlaceholderText('请输入密码'), 'test');
+    fireEvent.press(view.getByRole('button', { name: '登录' }));
+    await waitFor(() => expect(mode === 'uac' ? nativeLogin : authApi.login).toHaveBeenCalled());
+    expect(await SecureStore.getItemAsync('ticktock_auto_login')).toBe('true');
+    expect(await useAuthStore.getState().getSavedCredentials()).toBeNull();
+    view.unmount();
+    await SecureStore.setItemAsync('ticktock_auto_login', 'false');
+    const reopened = render(<LoginScreen />);
+    const previous = reopened.getByRole('checkbox', { name: '自动登录' });
+    await waitFor(() => expect(previous).toBeEnabled());
+    expect(previous).not.toBeChecked();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: original });
+  }
 });
 
 it('shows the confirmed server and discards the previous sign-in form after switching', async () => {

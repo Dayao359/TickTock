@@ -21,6 +21,8 @@ function completionToggle(
     if (!task || pending.has(id)) return false;
     pending.add(id);
     const completed = !task.completed;
+    const subtasks = options?.subtasks ?? task.subtasks.map(step => ({ ...step, completed }));
+    const steps = subtasks.length || task.subtasks.length ? { subtasks } : {};
     const completedAt = completed ? restoreAt ?? new Date().toISOString() : null;
     const byCompletion = task.repeat === 'completion';
     const repeating = task.repeat !== 'none';
@@ -33,10 +35,11 @@ function completionToggle(
       else showToast(message);
     };
     set(state => ({
-      tasks: state.tasks.map(item => item.id === id ? { ...item, completed, completedAt } : item),
+      tasks: state.tasks.map(item => item.id === id ? { ...item, ...steps, completed, completedAt } : item),
     }));
     try {
       const response = await tasksApi.update(id, {
+        ...steps,
         completed,
         ...((byCompletion || restoreAt) && { completedAt }),
         ...(!completed && repeating && (undoRepeat ? { undoRepeat } : { keepNextOccurrence: true })),
@@ -60,7 +63,8 @@ function completionToggle(
       } else console.error('更新失败:', error);
       set(state => ({
         tasks: state.tasks.map(item => item.id === id && item.completed === completed
-          ? { ...item, completed: task.completed, completedAt: task.completedAt } : item),
+          ? { ...item, completed: task.completed, completedAt: task.completedAt,
+              subtasks: item.subtasks === subtasks ? task.subtasks : item.subtasks } : item),
       }));
       return false;
     } finally {

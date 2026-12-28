@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 import { normalizeTask } from '@/shared/lib/taskUtils';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { showToast } from '@/shared/components/ui/Toast';
@@ -19,7 +19,7 @@ const open = () => renderHook(({ items }: { items: typeof rows }) => useTaskCont
 
 test('deselecting the final task leaves selection and restores regular card actions', () => {
   const { result } = open();
-  act(() => result.current.card(rows[0]).onLongPress?.(rows[0]));
+  act(() => result.current.card(rows[0]).menu?.onAction('batch'));
   expect(result.current.selected).toEqual(new Set(['a']));
   act(() => result.current.card(rows[0]).onPress('a', null));
   expect(result.current.selected).toBeUndefined();
@@ -28,8 +28,7 @@ test('deselecting the final task leaves selection and restores regular card acti
 
 test('a section deselect only exits when nothing is selected elsewhere', () => {
   const { result } = open();
-  act(() => result.current.start());
-  expect(result.current.selected?.size).toBe(0);
+  act(() => result.current.start(rows[0]));
   act(() => result.current.pick(rows));
   act(() => result.current.pick(rows.slice(1)));
   expect(result.current.selected).toEqual(new Set(['a']));
@@ -37,9 +36,9 @@ test('a section deselect only exits when nothing is selected elsewhere', () => {
   expect(result.current.selected).toBeUndefined();
 });
 
-test('swipe back exits selection without changing tasks, including a manual empty selection', () => {
+test('swipe back exits selection without changing tasks', () => {
   const { result } = open();
-  for (const task of [undefined, rows[1]]) {
+  for (const task of rows) {
     act(() => result.current.start(task));
     expect(result.current.swipeBack).toBeDefined();
     act(() => result.current.swipeBack?.());
@@ -47,10 +46,31 @@ test('swipe back exits selection without changing tasks, including a manual empt
   }
 });
 
-test('selected tasks that leave the current view cannot leave an empty toolbar behind', () => {
+test('selected tasks that leave the current view cannot leave an empty selection behind', () => {
   const { result, rerender } = open();
   act(() => result.current.start(rows[0]));
   rerender({ items: rows.slice(1) });
+  expect(result.current.selected).toBeUndefined();
+});
+
+test.each([false, true])('ordinary holds omit completion and rescheduling (completed = %s)', completed => {
+  const { result } = open();
+  const menu = result.current.card({ ...rows[0], completed }).menu!;
+  expect(menu.items.map(item => item.title)).toEqual(['多选', '删除']);
+});
+
+test('only plan rows offer reorder and only selected rows can run bulk actions', () => {
+  const { result } = open();
+  const sort = jest.fn();
+  const planned = result.current.card(rows[0], sort).menu!;
+  expect(planned.items.map(item => item.title)).toEqual(['排序', '多选', '删除']);
+  planned.onAction('sort');
+  expect(sort).toHaveBeenCalledTimes(1);
+  act(() => planned.onAction('batch'));
+  expect(result.current.card(rows[1]).menu).toBeUndefined();
+  const batch = result.current.card(rows[0], sort).menu!;
+  expect(batch.items.map(item => item.title)).toEqual(['完成', '改期', '退出多选', '删除']);
+  act(() => batch.onAction('exit'));
   expect(result.current.selected).toBeUndefined();
 });
 
@@ -120,8 +140,7 @@ describe('saving changes while the user keeps interacting', () => {
       { initialProps: { active: true } });
     act(() => result.current.start(tasks[0]));
     act(() => result.current.pick([tasks[1]]));
-    const view = render(result.current.toolbar!);
-    fireEvent.press(view.getByText('恢复'), { currentTarget: null });
+    act(() => result.current.card(tasks[0]).menu?.onAction('restore'));
     expect(setTasksTrashed).toHaveBeenCalledWith(['a', 'b'], false);
     rerender({ active: false });
     if (returned) rerender({ active: true });
@@ -137,10 +156,11 @@ describe('saving changes while the user keeps interacting', () => {
     const toggleComplete = jest.fn(async (id: string) => id === 'a');
     useWorkspaceStore.setState({ tasks, toggleComplete });
     const { result } = renderHook(() => useTaskControls({ active: true, rows: tasks }));
-    act(() => result.current.start());
+    act(() => result.current.start(tasks[0]));
     act(() => result.current.pick(tasks));
-    const view = render(result.current.toolbar!);
-    await act(async () => fireEvent.press(view.getByText('完成 2'), { currentTarget: null }));
+    const menu = result.current.card(tasks[0]).menu!;
+    expect(menu.items.map(item => item.title)).toEqual(['完成 2', '改期 2', '退出多选', '删除']);
+    await act(async () => menu.onAction('toggle'));
     expect(toggleComplete.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
     expect(result.current.selected).toEqual(new Set(['b']));
   });

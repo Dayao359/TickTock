@@ -15,6 +15,7 @@ test('a fading list retains its scroll ref, offset listener and measured content
   );
   const list = ui.getByTestId('list');
   expect(typeof ref.current?.scrollTo).toBe('function');
+  expect(list.props.showsHorizontalScrollIndicator).toBe(false);
   expect(list.props.showsVerticalScrollIndicator).toBe(false);
   expect(list.props.scrollEventThrottle).toBe(32);
   fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 30 } } });

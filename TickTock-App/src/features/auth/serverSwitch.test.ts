@@ -115,9 +115,10 @@ it('isolates the session, remembered credentials, login callback, cache and pend
 
 it('rotates only a native token pair and retries with the newly issued token', async () => {
   await auth().switchServer(site);
+  await setAuthUser(account);
   await setAccessToken('old', 'old-refresh');
   calls.mockResolvedValueOnce(response({}, 401)).mockResolvedValueOnce(response({
-    success: true, data: { accessToken: 'new', refreshToken: 'new-refresh' },
+    success: true, data: { user: account, accessToken: 'new', refreshToken: 'new-refresh' },
   }));
   await apiClient.get('/tasks');
   const [first, refresh, retry] = calls.mock.calls.slice(1);

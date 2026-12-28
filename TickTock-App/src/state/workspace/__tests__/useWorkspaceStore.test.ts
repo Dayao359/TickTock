@@ -79,6 +79,29 @@ afterEach(() => {
 });
 
 describe('useWorkspaceStore', () => {
+  it('完成任务和步骤同步保存，撤销时恢复原有部分进度', async () => {
+    const subtasks = [{ id: 'a', title: 'a', completed: true }, { id: 'b', title: 'b', completed: false }];
+    const task = { ...TASK, subtasks };
+    useWorkspaceStore.setState({ tasks: [task] });
+    mockedTasksApi.update.mockResolvedValueOnce({ success: true, data: task })
+      .mockResolvedValueOnce({ success: true, data: task });
+    const undo = await runTaskOperation({ kind: 'toggle', tasks: [task] });
+    expect(mockedTasksApi.update).toHaveBeenCalledWith(task.id, {
+      completed: true, subtasks: subtasks.map(s => ({ ...s, completed: true })),
+    });
+    await runTaskOperation(undo);
+    expect(useWorkspaceStore.getState().tasks[0]).toMatchObject({ completed: false, subtasks });
+  });
+
+  it('步骤和整条任务一次保存失败时一同回滚', async () => {
+    const task = { ...TASK, subtasks: [{ id: 'step', title: 'step', completed: false }] };
+    useWorkspaceStore.setState({ tasks: [task] });
+    mockedTasksApi.update.mockRejectedValueOnce(Error('offline'));
+    const result = await runTaskOperation({ kind: 'toggle', tasks: [task],
+      subtasks: [{ ...task.subtasks[0], completed: true }] });
+    expect(result.rows).toHaveLength(0);
+    expect(useWorkspaceStore.getState().tasks[0]).toMatchObject(task);
+  });
   it('本地默认清单只保存名称，不创建分组或移动未分类任务', async () => {
     jest.mocked(preferences).mockResolvedValueOnce({ defaultListName: '收件箱' });
     const item = { ...TASK, group: '', groupId: null };

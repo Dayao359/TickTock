@@ -117,7 +117,7 @@ describe('authentication hardening helpers', () => {
     vi.spyOn(AuthService, 'userLogin').mockResolvedValue({
       accessToken: 'access-token',
       refreshToken: 'opaque-refresh-token',
-      refreshExpiresAt: new Date(Date.now() + 60_000),
+      refreshExpiresAt: new Date('2030-01-01T00:00:00Z'),
       user: { id: 'user-1', email: 'user@example.invalid', name: 'User' },
     });
     const { app } = createApp();
@@ -127,6 +127,7 @@ describe('authentication hardening helpers', () => {
       .send({ account: 'user@example.invalid', password: 'password' });
 
     expect(response.status).toBe(200);
+    expect(response.headers['set-cookie'][0]).toContain('Expires=Tue, 01 Jan 2030 00:00:00 GMT');
     expect(response.body.data).toEqual({
       accessToken: 'access-token',
       user: { id: 'user-1', email: 'user@example.invalid', name: 'User' },
@@ -147,7 +148,7 @@ describe('authentication hardening helpers', () => {
       user,
       accessToken: 'next-access-token',
       refreshToken: 'next-refresh-token',
-      refreshExpiresAt: new Date(Date.now() + 60_000),
+      refreshExpiresAt: new Date('2030-01-01T00:00:00Z'),
     });
     const { app } = createApp();
 
@@ -158,10 +159,23 @@ describe('authentication hardening helpers', () => {
       .send({ refreshToken: 'body-token-must-be-ignored' });
 
     expect(response.status).toBe(200);
+    expect(response.headers['set-cookie'][0]).toContain('Expires=Tue, 01 Jan 2030 00:00:00 GMT');
     expect(refresh).toHaveBeenCalledWith('current-refresh-token');
     expect(response.body.data).toEqual({ accessToken: 'next-access-token', user });
     expect(JSON.stringify(response.body)).not.toContain('next-refresh-token');
     expect(response.headers['set-cookie'][0]).toContain('ticktock_user_refresh=next-refresh-token');
+  });
+
+  test.each([401, 503])('refresh clears the cookie only on definitive rejection (%i)', async status => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(AuthService, 'userRefreshToken').mockRejectedValue(new AppError(status, 'unavailable'));
+    const { app } = createApp();
+    const response = await request(app).post('/api/v1/auth/refresh')
+      .set('Cookie', 'ticktock_user_refresh=fixture').set('X-Requested-With', 'XMLHttpRequest');
+    expect(response.status).toBe(status);
+    if (status === 401) expect(response.headers['set-cookie'][0]).toContain('Expires=Thu, 01 Jan 1970');
+    else expect(response.headers['set-cookie']).toBeUndefined();
   });
 
   test('refresh rejects requests without the AJAX marker before consuming the session', async () => {
@@ -175,5 +189,27 @@ describe('authentication hardening helpers', () => {
 
     expect(response.status).toBe(403);
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('account lookup failures', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['unavailable', 'disabled', 'wrong-subject'])('distinguishes %s from valid access', async mode => {
+    const { createAuthMiddleware } = await import('../../src/middleware/createAuth');
+    const jwt = await import('../../src/utils/jwt');
+    vi.spyOn(jwt, 'verifyToken').mockReturnValue(mode === 'wrong-subject' ? { adminId: 'other' } : { userId: 'one' });
+    const findEntity = vi.fn().mockResolvedValue({ status: 'DISABLED' });
+    if (mode === 'unavailable') findEntity.mockRejectedValue(Error('database unavailable'));
+    const middleware = createAuthMiddleware<{ userId: string }, { status: string }>({
+      payloadIdKey: 'userId', findEntity, getStatus: entity => entity.status, reqKey: 'user',
+    });
+    const req = { headers: { authorization: 'Bearer fixture' } } as Request;
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+    await middleware(req, res as unknown as Response, next);
+    expect(res.status).toHaveBeenCalledWith(mode === 'unavailable' ? 503 : 401);
+    if (mode === 'wrong-subject') expect(findEntity).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
   });
 });

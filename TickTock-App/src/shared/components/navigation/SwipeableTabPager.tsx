@@ -12,12 +12,12 @@ import {
 } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import BottomTabs, { TabBlurTarget } from './BottomTabs';
+import TabFade from './TabFade';
 import PageHeader from './PageHeader';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   clamp,
-  Easing,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -31,10 +31,12 @@ import { useViewState } from '@/shared/lib/workspaceResume';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { hourglassSections, SectionPositions, taskSections } from './SectionPager';
 
+import { pageOffsets, pageStep, pageTiming, pageTransition, tabSwipeThreshold } from './swipeMotion';
+
 const TabPan = createContext<ReturnType<typeof Gesture.Pan> | null>(null);
 type Detail = { tab: string; title: string; back: () => void };
 export const DetailHeader = createContext<(detail: Detail | null) => void>(() => {});
-export const tabSwipeThreshold = 14;
+export { tabSwipeThreshold };
 
 export function useTabPan() {
   return useContext(TabPan);
@@ -54,11 +56,6 @@ export function TabSwipeBoundary({
     return pager ? local.blocksExternalGesture(pager) : null;
   }, [pager, scrollable]);
   return gesture ? <GestureDetector gesture={gesture}>{children}</GestureDetector> : children;
-}
-
-function pageOffsets(count: number, selected: number, drag = 0) {
-  'worklet';
-  return Array.from({ length: count }, (_, i) => i - selected + drag);
 }
 
 interface PagerProps {
@@ -141,17 +138,9 @@ export default function SwipeableTabPager({
         tabPosition.value = next;
         return;
       }
-      const start = [...offsets.value];
-      // A distant tab enters from the edge, just like its immediate neighbor.
-      start[next] = clamp(start[next], -1, 1);
-      const end = start.map((left, i) => {
-        if (i === next) return 0;
-        if (Math.abs(left) >= 1) return left;
-        return left < start[next] ? -1 : 1;
-      });
+      const { start, end } = pageTransition(offsets.value, next);
       offsets.value = start;
-      const duration = 120 + 140 * Math.abs(start[next]);
-      const timing = { duration, easing: Easing.bezier(0.2, 0.65, 0.25, 1) };
+      const timing = pageTiming(start[next]);
       tabPosition.value = withTiming(next, timing);
       offsets.value = withTiming(end, timing, (finished) => {
         if (finished) offsets.value = rest;
@@ -246,13 +235,9 @@ export default function SwipeableTabPager({
         return;
       }
       const drag = clamp((absoluteX - touchDownX.value) / width, -1, 1);
-      const projected = drag + clamp((velocityX / width) * 0.15, -0.45, 0.45);
       // Reversing towards the starting point can cancel a swipe, but can only open
       // the opposite page once the finger actually crosses the starting point.
-      const step =
-        Math.abs(projected) >= 0.32 && Math.sign(projected) === Math.sign(drag)
-          ? -Math.sign(drag)
-          : 0;
+      const step = pageStep(drag, velocityX / width);
       const target = swipeTarget(current, step);
       if (target.tab < 0 || target.tab >= count || !step) {
         rest(current, swipeTarget(current, 0).part);
@@ -298,6 +283,7 @@ export default function SwipeableTabPager({
           </TabPan.Provider>
         </SectionPositions.Provider>
       </TabBlurTarget>
+      <TabFade />
       <BottomTabs
         activeTab={routes[index].name}
         onTabPress={onSelect}

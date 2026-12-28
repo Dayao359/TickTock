@@ -45,6 +45,7 @@ internal class GlassMenuSession(
   private val captureBounds = RectF()
   private var lockedFieldStep = 0f
 
+  private val plateTop = GlassSpring(.25f, 8f)
   private val plateLeft = GlassSpring(.25f, 8f)
   private val plateWidth = GlassSpring(.25f, 8f)
   private val plateAlpha = GlassSpring(.004f, .05f)
@@ -71,7 +72,7 @@ internal class GlassMenuSession(
   var expanded = true
     private set
   val needsFrame: Boolean
-    get() = animating || !plateAlpha.isSettled || !plateLeft.isSettled || !plateWidth.isSettled ||
+    get() = animating || !plateAlpha.isSettled || !plateLeft.isSettled || !plateTop.isSettled || !plateWidth.isSettled ||
       !jelly.isSettled
 
   init {
@@ -110,6 +111,7 @@ internal class GlassMenuSession(
       GlassMorphTuning(anchor.triggerConfig.shrink, anchor.triggerConfig.absorb))
     motion.retarget(true)
     plateAlpha.reset(0f)
+    plateTop.reset(0f)
     plateLeft.reset(0f)
     plateWidth.reset(0f)
   }
@@ -156,6 +158,7 @@ internal class GlassMenuSession(
   fun tick(seconds: Float): Boolean {
     val settled = if (animating) motion.advanceBy(seconds) else true
     if (settled) animating = false
+    plateTop.advance(seconds)
     plateLeft.advance(seconds)
     plateWidth.advance(seconds)
     plateAlpha.advance(seconds)
@@ -302,8 +305,9 @@ internal class GlassMenuSession(
 
   private fun updatePlateRect() {
     val left = plateLeft.value
-    val inset = 5f * density
-    plateRect.set(left, inset, left + plateWidth.value, target.height() - inset)
+    val top = plateTop.value - scroll
+    val height = content.rows.firstOrNull()?.rect?.height() ?: 0f
+    plateRect.set(left, top, left + plateWidth.value, top + height)
   }
 
   fun drawFallback(canvas: Canvas) {
@@ -387,9 +391,11 @@ internal class GlassMenuSession(
       plateAlpha.target(0f, PlateFade)
     } else {
       if (!plateVisible && !hadRow) {
+        plateTop.reset(row.rect.top)
         plateLeft.reset(row.rect.left)
         plateWidth.reset(row.rect.width())
       } else {
+        plateTop.target(row.rect.top, PlateSlide)
         plateLeft.target(row.rect.left, PlateSlide)
         plateWidth.target(row.rect.width(), PlateSlide)
         overlay.hapticTick()

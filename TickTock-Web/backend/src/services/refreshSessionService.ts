@@ -2,8 +2,11 @@ import crypto from 'crypto';
 import { Prisma, RefreshSubject } from '@prisma/client';
 import { prisma } from '../prisma';
 import { AppError } from '../utils/AppError';
+import { isAdminProfile } from './frontendAccount';
 
-const REFRESH_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+// Administrators also have a USER-shaped personal workspace. Keep both sessions fixed.
+const slides = (type: RefreshSubject, id: string) => type === 'USER' && !isAdminProfile(id);
 
 type RefreshSessionClient = Prisma.TransactionClient | typeof prisma;
 
@@ -47,7 +50,7 @@ async function rejectReplay(familyId: string): Promise<never> {
 export async function createRefreshSession(subjectType: RefreshSubject, subjectId: string) {
   const material = createTokenMaterial();
   const familyId = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + REFRESH_SESSION_TTL_MS);
+  const expiresAt = new Date(Date.now() + (slides(subjectType, subjectId) ? 30 : 7) * DAY);
 
   await prisma.refreshSession.create({
     data: {
@@ -62,7 +65,11 @@ export async function createRefreshSession(subjectType: RefreshSubject, subjectI
   return { token: material.token, expiresAt };
 }
 
-export async function rotateRefreshSession(subjectType: RefreshSubject, token: string) {
+export async function rotateRefreshSession<T = undefined>(
+  subjectType: RefreshSubject,
+  token: string,
+  prepare?: (id: string) => Promise<T>,
+) {
   const tokenHash = hashRefreshToken(token);
   const session = await prisma.refreshSession.findUnique({ where: { tokenHash } });
 
@@ -83,15 +90,19 @@ export async function rotateRefreshSession(subjectType: RefreshSubject, token: s
     throw new AppError(401, 'Refresh token invalid', 'UNAUTHORIZED');
   }
 
-  const now = new Date();
-  if (session.expiresAt <= now) {
+  if (session.expiresAt.getTime() <= Date.now()) {
     await prisma.refreshSession.updateMany({
       where: { id: session.id, revokedAt: null },
-      data: { revokedAt: now },
+      data: { revokedAt: new Date() },
     });
     throw new AppError(401, 'Refresh token expired', 'UNAUTHORIZED');
   }
 
+  // Finish fallible account lookups and signing before consuming the single-use cookie.
+  const prepared = await prepare?.(subjectId);
+  const now = new Date();
+  if (session.expiresAt <= now) throw new AppError(401, 'Refresh token expired', 'UNAUTHORIZED');
+  const expiresAt = slides(subjectType, subjectId) ? new Date(now.getTime() + 30 * DAY) : session.expiresAt;
   const next = createTokenMaterial();
 
   try {
@@ -119,7 +130,7 @@ export async function rotateRefreshSession(subjectType: RefreshSubject, token: s
           tokenHash: next.tokenHash,
           familyId: session.familyId,
           subjectType,
-          expiresAt: session.expiresAt,
+          expiresAt,
           ...subjectLink(subjectType, subjectId),
         },
       });
@@ -133,8 +144,9 @@ export async function rotateRefreshSession(subjectType: RefreshSubject, token: s
 
   return {
     token: next.token,
-    expiresAt: session.expiresAt,
+    expiresAt,
     subjectId,
+    prepared,
   };
 }
 

@@ -56,6 +56,7 @@ internal class GlassMenuContent(
   private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val iconMatrix = Matrix()
   private val iconPath = Path()
+  private var stacked = false
   private var reservesCheck = false
 
   var rows: List<GlassRow> = emptyList()
@@ -78,22 +79,37 @@ internal class GlassMenuContent(
     reservesCheck = items.any { it.checked != null }
     val built = items.mapIndexed { index, item -> GlassRow(item, index) }
 
-    // Two compact actions share the same glass surface and accessibility geometry.
+    // Keep the capsule for short commands. Never squeeze a localized title
+    // into an unreadable cell just to fit more commands on one line.
     val inset = 5f * density
     val rowHeight = max(44f, 34f * fontScale) * density
-    val widths = built.map { row ->
-      ceil(titlePaint.measureText(row.item.title) + (if (hasIcon(row.item)) 52f else 28f) * density)
+    val available = maximumWidth - 2 * inset
+    fun widths(padding: Float) = built.map { row ->
+      max(44f * density, ceil(titlePaint.measureText(row.item.title) +
+        (padding + if (hasIcon(row.item)) 24f else 0f) * density))
     }
-    val total = widths.sum().coerceAtLeast(1f)
-    width = min(total + 2 * inset, maximumWidth)
-    height = rowHeight + 2 * inset
+    val regular = widths(28f)
+    val compact = widths(10f)
+    stacked = compact.sum() > available
+    val sizes = when {
+      stacked -> List(built.size) { min(available, max(144f * density, regular.maxOrNull() ?: 0f)) }
+      regular.sum() <= available -> regular
+      else -> {
+        val extra = (available - compact.sum()) / built.size
+        compact.map { it + extra }
+      }
+    }
+    width = (if (stacked) sizes.firstOrNull() ?: 0f else sizes.sum()) + 2 * inset
+    height = rowHeight * (if (stacked) built.size else 1) + 2 * inset
     var left = inset
+    var top = inset
     built.forEachIndexed { index, row ->
-      val cellWidth = widths[index] * (width - 2 * inset) / total
-      row.rect.set(left, inset, left + cellWidth, height - inset)
-      val remaining = (cellWidth - (if (hasIcon(row.item)) 36f else 12f) * density).coerceAtLeast(0f)
-      row.title = TextUtils.ellipsize(row.item.title, titlePaint, remaining, TextUtils.TruncateAt.END)
-      left += cellWidth
+      val cellWidth = sizes[index]
+      row.rect.set(left, top, left + cellWidth, top + rowHeight)
+      val remaining = (cellWidth - (if (hasIcon(row.item)) 52f else 28f) * density).coerceAtLeast(0f)
+      row.title = if (stacked) TextUtils.ellipsize(row.item.title, titlePaint, remaining, TextUtils.TruncateAt.END)
+        else row.item.title
+      if (stacked) top += rowHeight else left += cellWidth
     }
     rows = built
   }
@@ -118,7 +134,9 @@ internal class GlassMenuContent(
 
   fun nearestRow(x: Float, y: Float, slack: Float): GlassRow? {
     if (x < -slack || x > width + slack || y < -slack || y > height + slack) return null
-    return rows.filter { it.selectable }.minByOrNull { kotlin.math.abs(x - it.rect.centerX()) }
+    return rows.filter { it.selectable }.minByOrNull {
+      if (stacked) kotlin.math.abs(y - it.rect.centerY()) else kotlin.math.abs(x - it.rect.centerX())
+    }
   }
 
   fun drawPlate(canvas: Canvas, plate: RectF, alpha: Float, lightX: Float, strength: Float, shine: Float) {
@@ -156,7 +174,8 @@ internal class GlassMenuContent(
       val base = if (row.item.destructive) destructive else foreground
       val color = withAlpha(base, alpha)
       val textWidth = titlePaint.measureText(row.title.toString())
-      val left = row.rect.centerX() - textWidth / 2f + (if (hasIcon(row.item)) 12f * density else 0f)
+      val left = if (stacked) row.rect.left + (if (hasIcon(row.item)) 38f else 14f) * density
+        else row.rect.centerX() - textWidth / 2f + (if (hasIcon(row.item)) 12f * density else 0f)
       if (row.isHeading) {
         subtitlePaint.color = muted
         val baseline = row.rect.bottom - 8f * density

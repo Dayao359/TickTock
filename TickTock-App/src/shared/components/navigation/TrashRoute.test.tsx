@@ -1,3 +1,4 @@
+import type { GlassActionsProps } from '@/shared/components/ui/glassActionTypes';
 import type { ComponentProps } from 'react';
 import { fireEvent, fireEventAsync, render, within } from '@testing-library/react-native';
 import { normalizeTask } from '@/shared/lib/taskUtils';
@@ -8,6 +9,16 @@ import { useViewState } from '@/shared/lib/workspaceResume';
 import TrashRoute from '../../../../app/(workspace)/trash';
 
 const mockDismissTo = jest.fn();
+jest.mock('@/shared/components/ui/GlassActions', () => ({
+  GlassActions: ({ ref, items, onAction }: GlassActionsProps<string>) => {
+    const React = jest.requireActual('react');
+    const { Text } = jest.requireActual('react-native');
+    const [open, show] = React.useState(false);
+    React.useImperativeHandle(ref, () => ({ open: () => show(true) }));
+    return open ? items.map(item => <Text key={item.id} accessibilityLabel={item.title}
+      onPress={() => { show(false); onAction(item.id); }}>{item.title}</Text>) : null;
+  },
+}));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ dismissTo: mockDismissTo }),
   useFocusEffect: jest.requireActual('react').useEffect,
@@ -16,6 +27,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('react-native-screen-transitions', () => ({ createBoundaryComponent: (value: unknown) => value }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true, default: { View: jest.requireActual('react-native').View }, useReducedMotion: () => true,
+  useSharedValue: (value: number) => ({ value }), useAnimatedStyle: () => ({}),
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
@@ -53,8 +65,12 @@ function renderTrash() {
   const ui = render(<TrashSection active deleted={useWorkspaceStore.getState().tasks.filter(task => task.deleted)}
     lists={new Map()} bottom={94} refreshing={false} onRefresh={jest.fn()} />);
   const press = (label: string) => fireEventAsync.press(ui.getByLabelText(label), { currentTarget: null, stopPropagation: jest.fn() });
-  const hold = (title: string) => fireEvent(ui.getByLabelText(title), 'longPress');
-  return { ...ui, press, hold };
+  const hold = (title: string) => fireEvent(ui.getByLabelText(title), 'longPress', { nativeEvent: { pageX: 80, pageY: 280 } });
+  async function choose(title: string, action: string) {
+    hold(title);
+    await press(action);
+  }
+  return { ...ui, press, hold, choose };
 }
 
 function expectNoChanges() {
@@ -87,48 +103,50 @@ test('restoring a completed task leaves its completion state intact', async () =
   expect(toggle).not.toHaveBeenCalled();
 });
 
-test('long press selects one row, the left control toggles selection and exit leaves the trash untouched', async () => {
+test('choosing multi-select selects one row, the left control toggles selection and exit leaves the trash untouched', async () => {
   const ui = renderTrash();
   expect(ui.queryByText('清空回收站')).toBeNull();
-  ui.hold('完成后删除');
+  await ui.choose('完成后删除', '多选');
   expect(ui.queryByText('清空回收站')).toBeNull();
-  expect(ui.queryByLabelText('搜索回收站中的任务')).toBeNull();
+  expect(ui.getByLabelText('搜索回收站中的任务')).toBeTruthy();
   expect(ui.getByLabelText('选择 完成后删除')).toBeChecked();
   expect(ui.getByLabelText('选择 删除前未完成')).not.toBeChecked();
   await ui.press('选择 删除前未完成');
   expect(ui.getByLabelText('选择 删除前未完成')).toBeChecked();
-  await ui.press('退出多选');
+  await ui.choose('完成后删除', '退出多选');
   expect(ui.getByLabelText('搜索回收站中的任务')).toBeTruthy();
   expect(ui.queryByTestId('trash-dialog')).toBeNull();
   expectNoChanges();
 });
 
-test('holding the restore arrow starts selection without restoring the task', () => {
+test('holding the restore arrow opens the menu without restoring the task', () => {
   const ui = renderTrash();
   ui.hold('恢复 完成后删除');
-  expect(ui.getByLabelText('选择 完成后删除')).toBeChecked();
+  expect(ui.queryByLabelText('选择 完成后删除')).toBeNull();
+  expect(ui.getAllByText(/^(多选|恢复|永久删除)$/).map(node => node.props.children)).toEqual(['恢复', '多选', '永久删除']);
   expectNoChanges();
 });
 
-test('the trash toolbar always shows four named actions in order, including after selecting all', async () => {
+test('trash keeps the search field and a checked circle without inline commands', async () => {
   const ui = renderTrash();
-  ui.hold('完成后删除');
-  const labels = () => ui.getAllByText(/^(取消|全选|恢复|永久删除)$/).map(node => node.props.children);
-  expect(labels()).toEqual(['取消', '全选', '恢复', '永久删除']);
+  await ui.choose('完成后删除', '多选');
+  expect(ui.queryByText(/^(取消|全选|恢复|永久删除)$/)).toBeNull();
+  expect(ui.getByRole('checkbox', { name: '全选' })).not.toBeChecked();
   await ui.press('全选');
-  expect(labels()).toEqual(['取消', '全选', '恢复', '永久删除']);
-  expect(ui.getAllByRole('checkbox', { checked: true })).toHaveLength(3);
-  await fireEventAsync.press(ui.getByText('取消'), { currentTarget: null });
+  expect(ui.queryByText(/^(取消|全选|恢复|永久删除)$/)).toBeNull();
+  expect(ui.getByRole('checkbox', { name: '取消全选' })).toBeChecked();
+  expect(ui.getAllByRole('checkbox', { checked: true, name: /^选择 / })).toHaveLength(3);
+  await ui.choose('完成后删除', '退出多选');
   expect(ui.getByLabelText('搜索回收站中的任务')).toBeTruthy();
   expectNoChanges();
 });
 
 test('deleting all trashed tasks requires explicit selection and confirmation', async () => {
   const ui = renderTrash();
-  ui.hold('完成后删除');
+  await ui.choose('完成后删除', '多选');
   await ui.press('全选');
   expect(ui.queryByText('清空回收站')).toBeNull();
-  await ui.press('永久删除');
+  await ui.choose('完成后删除', '永久删除');
   expect(ui.getByText('完成后删除、删除前未完成、另一项周报')).toBeTruthy();
   expectNoChanges();
   await fireEventAsync.press(ui.getByText('确认永久删除'));
@@ -138,9 +156,9 @@ test('deleting all trashed tasks requires explicit selection and confirmation', 
 
 test('batch restore uses only checked rows, without toggling completion', async () => {
   const ui = renderTrash();
-  ui.hold('完成后删除');
+  await ui.choose('完成后删除', '多选');
   await ui.press('删除前未完成');
-  await ui.press('恢复任务');
+  await ui.choose('完成后删除', '恢复');
   expect(restore.mock.calls).toEqual([[['b', 'c'], false]]);
   expect(toggle).not.toHaveBeenCalled();
   expect(purge).not.toHaveBeenCalled();
@@ -153,16 +171,16 @@ test('select all covers only filtered results and cancelling the confirmation ke
   expect(ui.getByText('删除前未完成')).toBeTruthy();
   expect(ui.queryByText('完成后删除')).toBeNull();
   expect(ui.queryByText('清空回收站')).toBeNull();
-  ui.hold('删除前未完成');
+  await ui.choose('删除前未完成', '多选');
   await ui.press('全选');
-  await ui.press('永久删除');
+  await ui.choose('删除前未完成', '永久删除');
   expect(ui.getByText('删除前未完成、另一项周报')).toBeTruthy();
   expectNoChanges();
   await fireEventAsync.press(within(ui.getByTestId('trash-dialog')).getByText('取消'));
   expect(ui.queryByTestId('trash-dialog')).toBeNull();
   expect(ui.getByLabelText('取消全选')).toBeTruthy();
   expectNoChanges();
-  await ui.press('永久删除');
+  await ui.choose('删除前未完成', '永久删除');
   await fireEventAsync.press(ui.getByText('确认永久删除'));
   expect(purge.mock.calls).toEqual([['c'], ['d']]);
   expect(restore).not.toHaveBeenCalled();
@@ -171,7 +189,7 @@ test('select all covers only filtered results and cancelling the confirmation ke
 
 test('deselecting all exits without requesting a purge', async () => {
   const ui = renderTrash();
-  ui.hold('完成后删除');
+  await ui.choose('完成后删除', '多选');
   await ui.press('全选');
   await ui.press('取消全选');
   expect(ui.queryByLabelText('永久删除')).toBeNull();
@@ -182,13 +200,13 @@ test('deselecting all exits without requesting a purge', async () => {
 test('a partial purge leaves only failed rows selected for another confirmation', async () => {
   purge.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   const ui = renderTrash();
-  ui.hold('完成后删除');
+  await ui.choose('完成后删除', '多选');
   await ui.press('删除前未完成');
-  await ui.press('永久删除');
+  await ui.choose('删除前未完成', '永久删除');
   await fireEventAsync.press(ui.getByText('确认永久删除'));
   expect(ui.getByLabelText('选择 完成后删除')).not.toBeChecked();
   expect(ui.getByLabelText('选择 删除前未完成')).toBeChecked();
-  await ui.press('永久删除');
+  await ui.choose('删除前未完成', '永久删除');
   expect(purge.mock.calls).toEqual([['b'], ['c']]);
   await fireEventAsync.press(ui.getByText('确认永久删除'));
   expect(purge.mock.calls).toEqual([['b'], ['c'], ['c']]);

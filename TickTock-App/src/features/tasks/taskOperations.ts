@@ -19,7 +19,7 @@ export function todayProgress(tasks: Task[], today: string) {
 }
 
 export type Operation =
-  | { kind: 'toggle'; tasks: Task[] }
+  | { kind: 'toggle'; tasks: Task[]; subtasks?: Task['subtasks'] }
   | { kind: 'plan'; tasks: Task[]; date: string }
   | { kind: 'remove'; tasks: Task[] };
 
@@ -89,8 +89,10 @@ export async function runTaskOperation(action: Operation | TaskUndo): Promise<Ta
     try {
       if (action.kind === 'toggle') {
         if (saved && find(task.id)?.completedAt !== saved.after.completedAt) continue;
+        if (JSON.stringify(find(task.id)?.subtasks) !== JSON.stringify(task.subtasks)) continue;
         let created: RepeatOccurrence | undefined;
         const success = await store().toggleComplete(task.id, original?.completedAt ?? undefined, {
+          subtasks: original?.subtasks ?? ('subtasks' in action ? action.subtasks : undefined),
           undoRepeat: saved?.repeatCreated,
           onCreated: occurrence => { created = occurrence; },
           onNotice,

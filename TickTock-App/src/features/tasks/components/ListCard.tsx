@@ -1,7 +1,7 @@
 import { useTranslation } from '@/shared/i18n';
 import { memo } from 'react';
 import { ActionCard, type GlassItem } from '@/shared/components/ui/ActionCard';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import type { TaskGroup } from '@/shared/types';
 import { defaultListId } from '../taskViews';
@@ -122,22 +122,8 @@ export default memo(function ListCard({
       </Text>
     </View>
   );
-  return list.id === defaultListId ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityActions={[{ name: 'longpress', label: tr('重命名清单') }]}
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === 'longpress') onAction('rename');
-      }}
-      onPress={onPress}
-      delayLongPress={450}
-      onLongPress={() => onAction('rename')}
-    >
-      {content}
-    </Pressable>
-  ) : (
-    <ActionCard label={label} items={actions} onPress={onPress} onAction={onAction}>
+  return (
+    <ActionCard label={label} items={list.id === defaultListId ? actions.filter(item => item.id === 'rename') : actions} onPress={onPress} onAction={onAction}>
       {content}
     </ActionCard>
   );

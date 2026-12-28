@@ -106,7 +106,7 @@ router.post(
       const result = await AuthService.userRefreshToken(refreshToken);
       sendUserSession(req, res, result);
     } catch (error) {
-      if (!nativeSession(req)) clearRefreshCookie(res, 'USER');
+      if (!nativeSession(req) && error instanceof AppError && error.statusCode === 401) clearRefreshCookie(res, 'USER');
       throw error;
     }
   }),

@@ -11,6 +11,7 @@ import type { GlassActionsHandle, GlassActionsProps } from '@/shared/components/
 import { hitCapsule, positionCapsule, type Cell, type Point } from './capsuleLayout';
 
 const menuIcons = {
+  plus: 'add-outline', clock: 'time-outline', check: 'checkmark-outline', grid: 'grid-outline', sort: 'swap-vertical-outline',
   pencil: 'pencil-outline', list: 'list-outline', undo: 'arrow-undo-outline', trash: 'trash-outline',
 } as const;
 type Tracker = Required<Pick<GlassActionsHandle, 'track'>>;

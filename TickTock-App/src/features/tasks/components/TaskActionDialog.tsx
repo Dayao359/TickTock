@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PlanContext } from '../useDailyPlan';
+import { RoutineContext } from '../routines';
 import { Dimensions, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,11 +25,12 @@ import { canPurgeSelection } from '../trashOperations';
 
 type Progress = { kind: 'progress'; done: number; total: number; late: number; remaining: number; early: number };
 type Selection = { kind: 'plan' | 'remove' | 'purge'; tasks: Task[] };
-type Detail = { kind: 'detail'; task: Task };
+type Detail = { kind: 'detail'; task: Task; inPlanner?: boolean };
 
 export type TaskActionRequest = (Detail | Selection | Progress) & { origin?: { x: number; y: number } };
 export type TaskActionResult =
-  | { kind: 'batch' | 'toggle' | 'focus'; task: Task }
+  | { kind: 'dailyPlan'; task: Task; add: boolean }
+  | { kind: 'batch' | 'toggle' | 'focus' | 'copy' | 'steps'; task: Task }
   | { kind: 'plan'; tasks: Task[]; date: string }
   | { kind: 'purge'; tasks: Task[] }
   | { kind: 'remove'; tasks: Task[] };
@@ -74,6 +77,8 @@ export default function TaskActionDialog({ request, onClose, onAction }: Props) 
 }
 
 function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initial: TaskActionRequest }) {
+  const plan = useContext(PlanContext);
+  const routines = useContext(RoutineContext);
   const tr = useTranslation();
   const dark = useUIStore(s => s.isDark);
   const groups = useWorkspaceStore(s => s.groups);
@@ -220,7 +225,10 @@ function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initi
     const group = listFor(task);
     title = task.title;
     symbol = task.completed ? 'checkmark-circle-outline' : 'list-outline';
-    secondary = { label: tr('批量操作'), onPress: () => close({ kind: 'batch', task }) };
+    const planned = plan?.ids.includes(task.id);
+    const routine = routines?.items.find(t => t.lastTask === task.id);
+    secondary = page.inPlanner ? { label: tr('取消'), onPress: dismiss }
+      : { label: tr('批量操作'), onPress: () => close({ kind: 'batch', task }) };
     primary = { label: tr(task.completed ? '取消完成' : '标记完成'), onPress: () => close({ kind: 'toggle', task }) };
     body = <>
       <View style={styles.meta}>
@@ -229,9 +237,13 @@ function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initi
         <Text style={[styles.caption, { color: muted }]}>{taskTime(task, tr)}</Text>
       </View>
       {option('create-outline', tr('任务详情'), openEditor)}
+      {routines && !page.inPlanner && !task.completed && !task.subtasks.length && option('add-circle-outline', tr('添加步骤'), () => close({ kind: 'steps', task }))}
+      {routines && !page.inPlanner && option('copy-outline', tr('保存为模板'), () => close({ kind: 'copy', task }))}
+      {plan && !task.completed && option(planned ? 'arrow-undo-outline' : 'list-circle-outline',
+        tr(planned ? '移出今日计划' : '加入今日计划'), () => close({ kind: 'dailyPlan', task, add: !planned }))}
       {!task.completed && option('timer-outline', tr('进入专注'), () => close({ kind: 'focus', task }))}
       {!task.completed && option('calendar-outline', tr('改期'), () => setPage({ kind: 'plan', tasks: [task] }), shortDate(task.date))}
-      {option('trash-outline', tr('移至回收站'), () => setPage({ kind: 'remove', tasks: [task] }), undefined, undefined, true)}
+      {option('trash-outline', routine ? tr('删除今天的例程') : tr('移至回收站'), () => setPage({ kind: 'remove', tasks: [task] }), undefined, undefined, true)}
     </>;
   } else if (page.kind === 'remove' || page.kind === 'purge') {
     const purge = page.kind === 'purge';
@@ -247,11 +259,15 @@ function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initi
     };
     body = <>
       {note(tr('共 {0} 项', page.tasks.length))}
+      {!purge && page.tasks.some(task => routines?.items.some(t => t.lastTask === task.id)) &&
+        note(tr('仅删除当天的例程，今天不会再次生成，模板保持不变。'))}
+      <EdgeScrollView edgeColor={paper} style={{ flexGrow: 0, flexShrink: 1 }} nestedScrollEnabled>
       {page.tasks.map(task => <View key={task.id} style={[styles.row, { borderBottomColor }]}>
         <Ionicons name={task.completed ? 'checkmark-circle-outline' : 'list-outline'} size={16} color={task.completed ? green : blue} />
         <Text style={[styles.rowLabel, { color: ink }]}>{task.title}</Text>
         <Text style={[styles.caption, styles.list, { color: muted }]}>{listFor(task).label}</Text>
       </View>)}
+      </EdgeScrollView>
       {invalidPurge ? <Text accessibilityRole="alert" style={[styles.note, { color: red }]}>
         {tr('选中的任务已变更，请重新选择。')}
       </Text> : note(purge ? tr('此操作不可撤销，确认删除？') : tr('任务会从原清单中移除，可在回收站恢复。'))}
@@ -286,6 +302,28 @@ function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initi
     </>;
   }
 
+  const deleting = page.kind === 'remove' || page.kind === 'purge';
+  const content = (
+    <Animated.View entering={entering} style={[styles.content, deleting && { flexShrink: 1 }]}>
+      <View style={styles.heading}>
+        <View style={[styles.symbol, { backgroundColor: danger ? dark ? '#49242A' : '#FCECEE' : dark ? '#253656' : '#E8F0FF' }]}>
+          <Ionicons name={symbol} size={19} color={danger ? red : blue} />
+        </View>
+        <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>{title}</Text>
+        <View style={styles.headerButtons}>
+          {fromCard && <Pressable accessibilityRole="button" accessibilityLabel={tr('返回')}
+            style={styles.headerButton} onPress={back}>
+            <Ionicons name="chevron-back" size={20} color={muted} />
+          </Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('关闭')} style={styles.headerButton} onPress={dismiss}>
+            <Ionicons name="close" size={22} color={muted} />
+          </Pressable>
+        </View>
+      </View>
+      {body}
+      <ActionRow style={styles.actions} secondary={secondary} primary={primary} danger={danger} />
+    </Animated.View>
+  );
   return <MotionModal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none"
     onShow={begin} onRequestClose={back}>
     <View style={{ flex: 1 }} accessibilityViewIsModal onLayout={({ nativeEvent: { layout } }) => {
@@ -297,31 +335,13 @@ function Dialog({ initial, onClose, onAction }: Omit<Props, 'request'> & { initi
       importantForAccessibility={editor ? 'no-hide-descendants' : 'auto'}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade, backdrop]} />
       <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={dismiss} />
-      <Animated.View testID="task-action-panel" onLayout={e => { panel.current = e.nativeEvent.layout; }}
+      <Animated.View key={deleting ? 'confirmation' : 'actions'} testID="task-action-panel" onLayout={e => { panel.current = e.nativeEvent.layout; }}
         style={[styles.panel, { backgroundColor: paper }, motion, resize && sizing]}>
-        <EdgeScrollView key={page.kind} edgeColor={paper} edgeRadius={24}
-          bounces={false} showsVerticalScrollIndicator={false} onContentSizeChange={resize ? measureContent : undefined}
-          keyboardShouldPersistTaps="handled" style={styles.clip}>
-          <Animated.View entering={entering} style={styles.content}>
-            <View style={styles.heading}>
-              <View style={[styles.symbol, { backgroundColor: danger ? dark ? '#49242A' : '#FCECEE' : dark ? '#253656' : '#E8F0FF' }]}>
-                <Ionicons name={symbol} size={19} color={danger ? red : blue} />
-              </View>
-              <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>{title}</Text>
-              <View style={styles.headerButtons}>
-                {fromCard && <Pressable accessibilityRole="button" accessibilityLabel={tr('返回')}
-                  style={styles.headerButton} onPress={back}>
-                  <Ionicons name="chevron-back" size={20} color={muted} />
-                </Pressable>}
-                <Pressable accessibilityRole="button" accessibilityLabel={tr('关闭')} style={styles.headerButton} onPress={dismiss}>
-                  <Ionicons name="close" size={22} color={muted} />
-                </Pressable>
-              </View>
-            </View>
-            {body}
-            <ActionRow style={styles.actions} secondary={secondary} primary={primary} danger={danger} />
-          </Animated.View>
-        </EdgeScrollView>
+        {deleting ? content : <EdgeScrollView key={page.kind} edgeColor={paper} edgeRadius={24}
+          bounces={false} onContentSizeChange={resize ? measureContent : undefined}
+          keyboardShouldPersistTaps="handled" style={[styles.clip, { flexGrow: 0 }]}>
+          {content}
+        </EdgeScrollView>}
       </Animated.View>
     </View>
     {editor && taskId && (

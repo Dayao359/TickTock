@@ -3,7 +3,7 @@ import type { StateCreator } from 'zustand';
 import type { AppNotification, RepeatOccurrence, Task, TaskGroup } from '@/shared/types';
 
 export type TaskCreateDetails = Pick<Task, 'content' | 'date' | 'priority' | 'tags' | 'attachments'>
-  & Partial<Pick<Task, 'repeat' | 'repeatDays' | 'repeatAnchor' | 'repeatMonth' |
+  & Partial<Pick<Task, 'subtasks' | 'repeat' | 'repeatDays' | 'repeatAnchor' | 'repeatMonth' |
     'repeatInterval' | 'repeatUnit' | 'legalWorkday' | 'restPolicy' | 'scheduleZone' | 'reminder'>>;
 
 export interface TaskSlice {
@@ -16,6 +16,7 @@ export interface TaskSlice {
   restoreTask: (id: string) => Promise<void>;
   permanentDeleteTask: (id: string) => Promise<boolean>;
   toggleComplete: (id: string, restoreAt?: string, options?: {
+    subtasks?: Task['subtasks'];
     undoRepeat?: RepeatOccurrence;
     onCreated?: (occurrence: RepeatOccurrence) => void;
     onNotice?: (message: string) => void;

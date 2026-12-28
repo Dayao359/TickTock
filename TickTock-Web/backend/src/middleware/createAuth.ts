@@ -18,8 +18,15 @@ export function createAuthMiddleware<TPayload, TEntity>(config: AuthConfig<TPayl
     }
 
     const token = authHeader.split(' ')[1];
+    let decoded: TPayload;
     try {
-      const decoded = verifyToken<TPayload>(token);
+      decoded = verifyToken<TPayload>(token);
+      if (typeof decoded[config.payloadIdKey] !== 'string') throw Error('Wrong token subject');
+    } catch {
+      res.status(401).json(error('Invalid or expired token', 'UNAUTHORIZED'));
+      return;
+    }
+    try {
       const entity = await config.findEntity(decoded[config.payloadIdKey] as string);
 
       if (!entity || config.getStatus(entity) !== 'ACTIVE') {
@@ -31,8 +38,9 @@ export function createAuthMiddleware<TPayload, TEntity>(config: AuthConfig<TPayl
 
       (req as any)[config.reqKey] = entity;
       next();
-    } catch (err) {
-      res.status(401).json(error('Invalid or expired token', 'UNAUTHORIZED'));
+    } catch {
+      // A lookup outage does not invalidate the bearer or the refresh session.
+      res.status(503).json(error('Account lookup unavailable', 'SERVICE_UNAVAILABLE'));
     }
   };
 }

@@ -5,6 +5,7 @@ import { MotionModal } from '@/shared/components/ui/MotionWindow';
 import { normalizeTask } from '@/shared/lib/taskUtils';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import TaskActionDialog, { type TaskActionRequest } from './TaskActionDialog';
+import { PlanContext } from '../useDailyPlan';
 
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('../screens/TaskDetailScreen', () => ({
@@ -38,6 +39,16 @@ jest.mock('@/shared/lib/taskUtils', () => ({
 
 const task = normalizeTask({ id: 'a', title: '整理资料', date: '2026-12-29' });
 const other = normalizeTask({ id: 'b', title: '确认排期', date: '2027-01-01' });
+
+test.each([true, false])('plan membership %s changes separately from rescheduling', async included => {
+  const onAction = jest.fn();
+  const view = render(<PlanContext.Provider value={{ ids: included ? [other.id] : [], save: jest.fn() }}>
+    <TaskActionDialog request={{ kind: 'detail', task: other, inPlanner: true }} onAction={onAction} onClose={jest.fn()} />
+  </PlanContext.Provider>);
+  expect(view.getByText('改期')).toBeTruthy();
+  await fireEventAsync.press(view.getByText(included ? '移出今日计划' : '加入今日计划'));
+  expect(onAction).toHaveBeenCalledWith({ kind: 'dailyPlan', task: other, add: !included });
+});
 const open = (request: TaskActionRequest) => {
   const onAction = jest.fn();
   const onClose = jest.fn();
@@ -82,6 +93,16 @@ test.each(['返回', '取消', '系统返回'])('%s goes from rescheduling to th
   expect(view.getByText('确定改期')).toBeDisabled();
   await fireEventAsync.press(view.getByLabelText('关闭'));
   expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onAction).not.toHaveBeenCalled();
+});
+
+test('single delete from the card drops the measured action panel and keeps confirmation outside the task scroller', async () => {
+  const { tap, view, onAction } = open({ kind: 'detail', task });
+  const actions = view.getByTestId('task-action-panel');
+  await tap('移至回收站');
+  expect(view.getByTestId('task-action-panel')).not.toBe(actions);
+  expect(view.getByText('共 1 项')).toBeTruthy();
+  await tap('取消');
   expect(onAction).not.toHaveBeenCalled();
 });
 

@@ -36,7 +36,7 @@ export function MenuHost({ children }: { children: ReactNode }) {
   );
 }
 
-function InlineMenu({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function InlineMenu({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const setLayer = useContext(MenuLayer);
   useLayoutEffect(() => {
     setLayer?.(children);
@@ -49,7 +49,7 @@ function InlineMenu({ children, onClose }: { children: ReactNode; onClose: () =>
     });
     return () => sub.remove();
   }, [onClose]);
-  return null;
+  return setLayer ? null : children;
 }
 
 export type MenuAnchor = { right: number; top: number; bottom: number };
@@ -63,12 +63,14 @@ export function AnchoredMenu({
   preferredWidth,
   scroll = true,
   fitOptions = false,
+  centerOnTrigger = false,
 }: {
   inline?: boolean;
   glass?: boolean;
   preferredWidth?: number;
   scroll?: boolean;
   fitOptions?: boolean;
+  centerOnTrigger?: boolean;
   anchor: MenuAnchor;
   count: number;
   onClose: () => void;
@@ -77,15 +79,15 @@ export function AnchoredMenu({
   const tr = useTranslation();
   const { width, height, fontScale } = useWindowDimensions();
   const inset = useSafeAreaInsets();
-  const rowHeight = Math.max(48, Math.ceil(24 * fontScale + 20));
+  const rowHeight = Math.max(centerOnTrigger ? 44 : 48, Math.ceil(24 * fontScale + 20));
   const menuWidth = Math.min(width - 32, Math.max(preferredWidth ?? 176, 92 + 64 * fontScale));
   const below = height - inset.bottom - 12 - anchor.bottom;
   const above = anchor.top - inset.top - 12;
   const minimum = scroll ? 48 : Math.min(rowHeight * 3, height - inset.top - inset.bottom - 24);
   const available = fitOptions ? height - inset.top - inset.bottom - 24 : Math.max(above, below) - 5;
   const menuHeight = Math.min(count * rowHeight + 12, Math.max(minimum, available));
-  const proposedTop =
-    below >= menuHeight + 5 || below >= above ? anchor.bottom + 5 : anchor.top - menuHeight - 5;
+  const proposedTop = centerOnTrigger ? (anchor.bottom + anchor.top - menuHeight) / 2 - 2
+    : below >= menuHeight + 5 || below >= above ? anchor.bottom + 5 : anchor.top - menuHeight - 5;
   const top = Math.max(inset.top + 8, Math.min(proposedTop, height - inset.bottom - menuHeight - 8));
   const left = Math.max(12, Math.min(width - menuWidth - 12, anchor.right - menuWidth));
   const dark = useUIStore((s) => s.isDark);

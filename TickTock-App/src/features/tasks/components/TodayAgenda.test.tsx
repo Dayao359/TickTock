@@ -91,6 +91,9 @@ test('selects only the visible group, including completed rows and excluding in-
   const choose = jest.fn();
   const rows = { ...sections, today: [...sections.today, normalizeTask({ id: 'exit', completed: true })] };
   render(<TodayAgenda {...agenda().props} sections={rows} selected={new Set(['b'])} onSelectGroup={choose} />);
+  expect(screen.queryByText('全选')).toBeNull();
+  expect(screen.getByRole('checkbox', { name: '取消全选 今天' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '全选 今日完成' })).not.toBeChecked();
   fireEvent.press(screen.getByLabelText('取消全选 今天'));
   expect(choose).toHaveBeenLastCalledWith(sections.today);
   fireEvent.press(screen.getByLabelText('全选 今日完成'));

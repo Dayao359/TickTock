@@ -10,6 +10,7 @@ import type { Task } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { workspaceGeneration } from '@/features/local/context';
 import { agendaOrder, pendingCount, type AgendaKey } from '../taskViews';
+import { SelectAll } from './SelectAll';
 import { CompletionSlot } from './AgendaCompletion';
 
 export function useLocalDay() {
@@ -33,6 +34,7 @@ export function useLocalDay() {
 }
 
 const headings = {
+  plan: { label: '今日计划', light: '#8253C6', dark: '#C4B5FD' },
   overdue: { label: '逾期', light: '#C6424A', dark: '#FF929D' },
   today: { label: '今天', light: '#2765DB', dark: '#8FB6FF' },
   future: { label: '未来', light: '#57698F', dark: '#AFBFE2' },
@@ -48,6 +50,7 @@ function AgendaIcon({ section, color }: { section: SectionKey; color: string }) 
     <View style={[styles.icon, { backgroundColor: `${color}1A` }]}>
       <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={color}
         strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round">
+        {section === 'plan' && <Path d="M9 6h12M9 12h12M9 18h12M2 6l1.4 1.4L6 4.5M2 12l1.4 1.4L6 10.5M2 18l1.4 1.4L6 16.5" />}
         {section === 'overdue' && (
           <Path d="M21.5 9A10 10 0 1 0 16 21.2 M12 6.5V12L15 14 M20 13V17 M20 21h.01" />
         )}
@@ -81,7 +84,7 @@ type SelectionProps = {
 };
 type SectionProps = SelectionProps & {
   section: SectionKey; rows: Task[]; searching?: boolean; reveal?: boolean;
-  children: ReactNode; memoryKey?: string;
+  children: ReactNode; memoryKey?: string; tools?: ReactNode; onReorder?: () => void;
 };
 
 // Group headers may disappear while searching or navigating into another list.
@@ -89,18 +92,17 @@ type SectionProps = SelectionProps & {
 const folds = new Map<string, boolean>();
 let generation = workspaceGeneration;
 export function AgendaSection(props: SectionProps) {
-  if (!props.rows.length) return null;
+  if (!props.rows.length && !props.tools) return null;
   const key = (props.memoryKey ?? 'agenda') + ':' + props.section;
   return <SectionContent {...props} key={workspaceGeneration + key + !!props.searching} memoryKey={key} />;
 }
 
-function SectionContent({ section, rows, searching, reveal, children, memoryKey, selected, onSelectGroup }: SectionProps & { memoryKey: string }) {
+function SectionContent({ section, rows, searching, reveal, children, memoryKey, selected, onSelectGroup, tools, onReorder }: SectionProps & { memoryKey: string }) {
   const tr = useTranslation();
-  const pending = section === 'overdue' || section === 'today' || section === 'future';
+  const pending = section === 'plan' || section === 'overdue' || section === 'today' || section === 'future';
   const count = pending ? pendingCount(rows) : rows.length;
   const selectable = selected && pending ? rows.filter(task => !task.completed) : rows;
   const picked = selected ? selectable.filter(row => selected.has(row.id)).length : 0;
-  const selectionLabel = picked === count ? tr('取消全选') : tr('全选');
   const dark = useUIStore(s => s.isDark);
   const heading = headings[section];
   const tone = dark ? heading.dark : heading.light;
@@ -111,13 +113,21 @@ function SectionContent({ section, rows, searching, reveal, children, memoryKey,
       generation = workspaceGeneration;
       folds.clear();
     }
-    return !!searching || !!reveal || (folds.get(memoryKey) ?? (section === 'overdue' || section === 'today' || section === 'todo'));
+    return !!searching || !!reveal || (folds.get(memoryKey) ?? (section === 'plan' || section === 'overdue' || section === 'today' || section === 'todo'));
   });
   const changeOpen = (next: boolean) => {
     if (!searching) folds.set(memoryKey, next);
     setOpen(next);
   };
   const [measured, setMeasured] = useState(false);
+  const lastCount = useRef(count);
+  useLayoutEffect(() => {
+    if (section === 'plan' && count > lastCount.current && !searching) {
+      folds.set(memoryKey, true);
+      setOpen(true);
+    }
+    lastCount.current = count;
+  }, [count, memoryKey, searching, section]);
   const expanded = open || reveal;
   const progress = useSharedValue(open ? 1 : 0);
   const height = useSharedValue(0);
@@ -155,12 +165,15 @@ function SectionContent({ section, rows, searching, reveal, children, memoryKey,
   }));
   return (
     <View>
-      <CompletionSlot leaving={!count}>
+      <CompletionSlot leaving={!count && !tools}>
         <View style={styles.headerRow}>
         <Pressable accessibilityRole="button"
           accessibilityLabel={`${tr(heading.label)} ${count}`}
           accessibilityState={{ expanded }}
-          disabled={!count} onPress={() => changeOpen(!open)}
+          delayLongPress={450} onLongPress={onReorder}
+          accessibilityActions={onReorder ? [{ name: 'longpress', label: tr('排序') }] : undefined}
+          onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onReorder?.(); }}
+          disabled={!count || (section === 'plan' && !!reveal)} onPress={() => changeOpen(!open)}
           style={styles.heading} android_ripple={{ color: `${tone}12` }}>
           <AgendaIcon section={section} color={tone} />
           <Text style={[styles.title, { color: dark ? '#EEF3FC' : '#1D283A' }]}>{tr(heading.label)}</Text>
@@ -169,11 +182,10 @@ function SectionContent({ section, rows, searching, reveal, children, memoryKey,
             {count > 0 && <Ionicons name="chevron-down" color={secondary} size={16} />}
           </Animated.View>
         </Pressable>
+        {tools}
         {selected && onSelectGroup && count > 0 && (
-          <Pressable accessibilityRole="button" accessibilityLabel={selectionLabel + ' ' + tr(heading.label)}
-            style={styles.all} onPress={() => { changeOpen(true); onSelectGroup(selectable); }}>
-            <Text style={{ color: dark ? '#8FB6FF' : '#2765DB', fontSize: 13 }}>{selectionLabel}</Text>
-          </Pressable>
+          <SelectAll checked={picked === count} group={tr(heading.label)}
+            onPress={() => { changeOpen(true); onSelectGroup(selectable); }} />
         )}
         </View>
       </CompletionSlot>
@@ -233,7 +245,6 @@ export default function TodayAgenda({ sections, searching, revealId, onRevealed,
 const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center' },
   heading: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 3, borderRadius: 11, overflow: 'hidden' },
-  all: { minHeight: 44, minWidth: 52, paddingHorizontal: 4, justifyContent: 'center', alignItems: 'flex-end' },
   icon: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   title: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
   number: { fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] },

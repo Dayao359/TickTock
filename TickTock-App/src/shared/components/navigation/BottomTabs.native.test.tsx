@@ -5,10 +5,13 @@ import type { BottomTabsProps } from './BottomTabs';
 import BottomTabs from './BottomTabs.native';
 
 const mockMount = jest.fn();
+const mockOptions = jest.fn();
 jest.mock('react-native-liquid-tabs', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
-    FloatingTabBar({ activeIndex }: { activeIndex: number }) {
+    FloatingTabBar(options: { activeIndex: number }) {
+      const { activeIndex } = options;
+      mockOptions(options);
       // Count actual new surfaces, not re-renders of an existing bar.
       React.useState(() => mockMount(activeIndex));
       return null;
@@ -62,6 +65,14 @@ afterEach(() => {
 function nextFrame() {
   act(() => { jest.advanceTimersByTime(32); });
 }
+
+test('the lens receives all five theme colours without keyboard travel', () => {
+  render(<BottomTabs {...props} />);
+  expect(mockOptions).toHaveBeenCalledWith(expect.objectContaining({
+    activeColors: ['#2563EB', '#9333EA', '#EA580C', '#16A34A', '#0891B2'],
+    hideOnKeyboard: false,
+  }));
+});
 
 test('only a real Android resume remounts the bar and preserves the selected tab', () => {
   render(<BottomTabs {...props} />);

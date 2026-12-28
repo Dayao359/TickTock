@@ -3,32 +3,14 @@ import { useRef } from 'react';
 import { Platform, View } from 'react-native';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
+import { useCardWiggle } from './useCardWiggle';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GlassActions } from './GlassActions';
 import type { GlassActionsHandle, GlassItem } from './glassActionTypes';
 
 export { GlassActions };
 export type { GlassActionsHandle, GlassItem } from './glassActionTypes';
-
-export function useCardWiggle() {
-  const tilt = useSharedValue(0);
-  const feedback = useAnimatedStyle(() => ({ transform: [{ rotateZ: `${tilt.value}deg` }] }));
-  const wiggle = () => {
-    'worklet';
-    tilt.value = withSequence(
-      withTiming(-0.65, { duration: 45 }),
-      withTiming(0.45, { duration: 60 }),
-      withTiming(0, { duration: 70 }),
-    );
-  };
-  return { feedback, wiggle };
-}
 
 export function ActionCard<K extends string>({ children, label, items, onPress, onAction, disabled = false, checked, tapMaxDistance = 10 }: {
   children: React.ReactNode; label: string; items: GlassItem<K>[]; onPress?: () => void; onAction: (action: K) => void;

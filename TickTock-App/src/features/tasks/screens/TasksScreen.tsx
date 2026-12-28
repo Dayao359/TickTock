@@ -1,7 +1,15 @@
+import { scopedAccount } from '@/shared/config/server';
 import { useTranslation } from '@/shared/i18n';
 import { showDialog } from '@/shared/components/ui/AppDialog';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import { useAuthStore } from '@/state/auth/useAuthStore';
+import { PlanContext, useDailyPlan } from '../useDailyPlan';
+import { workspaceGeneration } from '@/features/local/context';
+import RoutineHost from '../components/RoutineHost';
+import { plannedAgenda } from '../dailyPlan';
+import { PlanDate, PlanSection, type PlannerTarget } from '../components/PlanSection';
+import { PlanningWindow } from '../components/PlanningWindow';
 import {
   Keyboard,
   View,
@@ -29,13 +37,15 @@ import { useActionPop } from '@/shared/components/navigation/useActionPop';
 import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
 import { filterTaskBoundary, taskFilterLabels, todayCreateBoundary } from '../listMotion';
 import { taskAddButtonPosition, taskMetadataHeight } from '../taskLayout';
+import { GlassActions } from '@/shared/components/ui/GlassActions';
+import type { GlassActionsHandle } from '@/shared/components/ui/glassActionTypes';
 import FilterPill from '@/shared/components/ui/FilterPill';
 import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import TaskCard from '@/features/tasks/components/TaskCard';
 import ListCard from '../components/ListCard';
 import TodayAgenda, { useLocalDay } from '../components/TodayAgenda';
 import { useAgendaCompletion } from '../components/AgendaCompletion';
-import { defaultListId, groupAgenda, listIdFor, matchesTask, searchAllLists, taskLists } from '../taskViews';
+import { defaultListId, listIdFor, matchesTask, searchAllLists, taskLists } from '../taskViews';
 import type { Task } from '@/shared/types';
 import ListSlide from '../components/ListSlide';
 import TaskListDetail, { ListTaskSections } from '../components/TaskListDetail';
@@ -46,6 +56,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const trashIndex = taskSections.indexOf('trash');
 
 export default function TasksScreen() {
+  const today = useLocalDay();
+  const owner = useAuthStore(s => s.localId ? 'local.' + s.localId : s.user?.id ? 'account.' + scopedAccount(s.user.id) : null);
+  const plan = useDailyPlan(owner, today);
+  const [revealId, setRevealId] = useState<string>();
+  return <PlanContext.Provider value={plan}>
+    <RoutineHost key={owner + ':' + workspaceGeneration + ':' + today} owner={owner ?? ''} today={today} reveal={setRevealId}>
+      <TaskPages today={today} revealId={revealId} setRevealId={setRevealId} />
+    </RoutineHost>
+  </PlanContext.Provider>;
+}
+
+function TaskPages({ today, revealId, setRevealId }: {
+  today: string; revealId?: string; setRevealId: (id?: string) => void;
+}) {
+  const plan = useContext(PlanContext);
+  const [windowTarget, setWindowTarget] = useState<PlannerTarget>();
+  const [sorting, setSorting] = useState(false);
+  const finishSort = useCallback(() => setSorting(false), []);
+  const closePlanner = useCallback(() => setWindowTarget(undefined), []);
   const tr = useTranslation();
   const path = usePathname();
   const settingsOpen = useUIStore(s => s.isSettingsOpen);
@@ -89,12 +118,12 @@ export default function TasksScreen() {
   const resultsScroll = useRef<ScrollView>(null);
   const openTaskInput = useOpenTaskInput();
   const addButton = useRef<View>(null);
-  const today = useLocalDay();
+  const addMenu = useRef<GlassActionsHandle>(null);
   const listScroll = useScrollMemory(searchingLists ? 'tasks-search' : 'tasks-lists');
   const todayScroll = useScrollMemory('tasks-today');
-  const [revealId, setRevealId] = useState<string>();
   const { leaving, retain, release } = useAgendaCompletion();
-  const agenda = useMemo(() => groupAgenda(tasks, today, leaving), [tasks, today, leaving]);
+  const agenda = useMemo(() => plannedAgenda(tasks, today, leaving, plan?.ids ?? []), [tasks, today, leaving, plan?.ids]);
+  const weekExit = useAgendaCompletion();
   const counts = useMemo(() => todayProgress(tasks, today), [tasks, today]);
   const todayCount = counts.late + counts.remaining;
   const deleted = useMemo(() => tasks.filter(task => task.deleted)
@@ -106,6 +135,7 @@ export default function TasksScreen() {
   const query = searchQuery.trim().toLowerCase();
   const matching = (rows: Task[]) => query ? rows.filter(task => matchesTask(task, query)) : rows;
   const sections = {
+    plan: matching(agenda.plan),
     overdue: matching(agenda.overdue),
     today: matching(agenda.today),
     future: matching(agenda.future),
@@ -113,11 +143,18 @@ export default function TasksScreen() {
   };
   const controls = useTaskControls({
     active: todayActive,
-    rows: [...sections.overdue, ...sections.today, ...sections.future, ...sections.done],
-    retain,
+    scroll: todayScroll.ref,
+    rows: [...sections.plan, ...sections.overdue, ...sections.today, ...sections.future, ...sections.done],
+    retain: windowTarget?.mode === 'week' ? weekExit.retain : windowTarget ? undefined : retain,
+    inPlanner: !!windowTarget,
+    onPlanned: () => {
+      if (windowTarget?.mode === 'week') return;
+      todayScroll.ref.current?.scrollTo({ y: 0, animated: true });
+    },
   });
   const listControls = useTaskControls({
     active: directoryActive && searchingLists,
+    scroll: resultsScroll,
     rows: results,
   });
   const [trashBack, setTrashBack] = useState<() => void>();
@@ -141,10 +178,17 @@ export default function TasksScreen() {
   useTaskBack(directoryActive && searchingLists && !listControls.blocked, clearListSearch);
   const hideListAdd = !!group || searchingLists;
   const choosing = !!controls.selected;
-  const canCreate = activeFilter === 'today' ? !choosing : activeFilter === 'lists' && !hideListAdd;
+  const reordering = sorting && !choosing && !query && sections.plan.length > 1;
+  useTaskBack(todayActive && reordering && !controls.blocked, finishSort);
+  useEffect(() => {
+    if (!todayActive || !plan) closePlanner();
+    if (!todayActive || !reordering) finishSort();
+  }, [todayActive, plan, reordering, closePlanner, finishSort]);
+  const busy = choosing || reordering;
+  const canCreate = activeFilter === 'today' ? !busy : activeFilter === 'lists' && !hideListAdd;
   const addVisibility = useDerivedValue(() => {
-    if (hideListAdd && choosing) return 0;
-    if (choosing) return clamp(1 - progress.value, 0, 1);
+    if (hideListAdd && busy) return 0;
+    if (busy) return clamp(1 - progress.value, 0, 1);
     const beforeTrash = clamp(trashIndex - progress.value, 0, 1);
     return hideListAdd ? Math.min(beforeTrash, clamp(progress.value, 0, 1)) : beforeTrash;
   });
@@ -181,7 +225,13 @@ export default function TasksScreen() {
       setSearchQuery('');
       openTaskInput({ kind: 'createTask', onCreated: task => setRevealId(task.id) }, addButton.current);
     }
-  }, [activeFilter, openTaskInput]);
+  }, [activeFilter, openTaskInput, setRevealId]);
+
+  function pressAdd() {
+    if (activeFilter !== 'today' || !plan) return openFABSheet();
+    Keyboard.dismiss();
+    addButton.current?.measureInWindow((x, y, w, h) => addMenu.current?.open(x + w / 2, y + h / 2));
+  }
 
   // --- Render helpers ---
 
@@ -240,7 +290,7 @@ export default function TasksScreen() {
               </EdgeScrollView>
             );
             const directory = <>
-              <TaskSearch toolbar={listControls.toolbar} active={directoryActive} value={listSearch}
+              <TaskSearch active={directoryActive} value={listSearch}
                 accessibilityLabel={tr('搜索所有清单中的任务')} onChangeText={text => {
                   resultsScroll.current?.scrollTo({ y: 0, animated: false });
                   setListSearch(text);
@@ -248,7 +298,7 @@ export default function TasksScreen() {
               {searchingLists ? (
                 <EdgeScrollView key="search" edgeColor={isDark ? '#111827' : '#F9FAFB'} ref={resultsScroll} nestedScrollEnabled
                   keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: fabPosition.bottom + 64 }}>
+                  contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(fabPosition.bottom + 64, listControls.stepInset + 24) }}>
                   {results.length ? (
                     <ListTaskSections rows={results} today={today} controls={listControls} searching
                       memoryKey="all-lists" sources={sourceLists} />
@@ -284,23 +334,27 @@ export default function TasksScreen() {
           const empty = Object.values(sections).every(rows => !rows.length);
           const color = isDark ? '#90B5FF' : '#2765DB';
           const muted = isDark ? '#B6C1CF' : '#526175';
-          const renderTask = (task: Task) => (
+          const renderTask = (task: Task, planned = false) => (
             <TaskCard key={task.id} task={task} today={today} metadataRowHeight={metadataRowHeight}
-              boundaryId={choosing ? undefined : filterTaskBoundary('today', task.id)}
+              planView={planned ? 'plan' : undefined}
+              sorting={planned && reordering}
+              boundaryId={busy ? undefined : filterTaskBoundary('today', task.id)}
               completing={leaving.has(task.id) && task.completed}
-              list={sourceLists.get(listIdFor(task))} {...controls.card(task)} />
+              list={sourceLists.get(listIdFor(task))} {...controls.card(task, planned && !query && sections.plan.length > 1
+                ? () => setSorting(true) : undefined)} />
           );
           return (
             <View key={filter} style={{ width }}
               accessibilityElementsHidden={activeFilter !== filter}
               pointerEvents={activeFilter === filter ? 'auto' : 'none'}
               importantForAccessibility={activeFilter === filter ? 'auto' : 'no-hide-descendants'}>
-              <TaskSearch toolbar={controls.toolbar} active={todayActive} accessibilityLabel={tr('搜索今日任务')}
+              <TaskSearch active={todayActive} accessibilityLabel={tr('搜索今日任务')}
                 value={searchQuery} onChangeText={setSearchQuery} />
               <EdgeScrollView edgeColor={isDark ? '#111827' : '#F9FAFB'} {...todayScroll} className="flex-1" nestedScrollEnabled
-                contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }}
+                contentContainerStyle={{ paddingBottom: Math.max(fabPosition.bottom + 64, controls.stepInset + 24) }}
                 refreshControl={<RefreshControl refreshing={refreshing === filter} onRefresh={onRefresh} />}
                 keyboardShouldPersistTaps="handled">
+                {!query && !choosing && <PlanDate today={today} open={setWindowTarget} />}
                 {!query && counts.total > 0 && (
                   <Pressable accessibilityRole="button" accessibilityLabel={tr('今日进度')}
                     accessibilityValue={{ min: 0, now: counts.done, max: counts.total }}
@@ -315,12 +369,15 @@ export default function TasksScreen() {
                     <Text style={{ color: muted }}><Text style={{ fontWeight: '600', color }}>{counts.done}</Text> / {counts.total}</Text>
                   </Pressable>
                 )}
-                {!query && !todayCount && counts.total > 0 && !leaving.size && (
+                {!query && !todayCount && counts.total > 0 && !leaving.size && !sections.plan.length && (
                   <View className="flex-row justify-center items-center py-4 gap-2">
                     <Ionicons name="checkmark-circle-outline" size={20} color="#10966B" />
                     <Text style={{ color: isDark ? '#62D7B0' : '#128365' }}>{tr('今天的任务都完成了')}</Text>
                   </View>
                 )}
+                <PlanSection rows={sections.plan} selected={controls.selected} pick={controls.pick}
+                  searching={!!query} sorting={reordering} toggleSort={() => setSorting(v => !v)}
+                  release={release} render={task => renderTask(task, true)} />
                 {empty ? (query ? <EmptyState icon="search-outline" text={tr('没有匹配的任务')} /> : null) :
                   <TodayAgenda sections={sections} searching={!!query} scroll={todayScroll.ref} release={release}
                     selected={controls.selected} onSelectGroup={controls.pick}
@@ -330,8 +387,20 @@ export default function TasksScreen() {
           );
         })}
       </SectionPager>
-      {controls.overlay}
+      {windowTarget && todayActive ?
+        <PlanningWindow target={windowTarget} today={today} tasks={tasks} lists={sourceLists}
+          leaving={weekExit.leaving} release={weekExit.release}
+          close={closePlanner} overlay={controls.overlay} card={controls.card} /> : controls.overlay}
 
+      {todayActive && plan && <GlassActions ref={addMenu} dark={isDark} items={[
+        { id: 'create', title: tr('新建任务'), icon: 'plus' },
+        { id: 'pick', title: tr('添加到今日计划'), icon: 'list' },
+      ]} onAction={id => {
+        if (!canCreate || windowTarget) return;
+        if (id === 'create') return openFABSheet();
+        setSearchQuery('');
+        addButton.current?.measureInWindow((x, y, w, h) => setWindowTarget({ mode: 'pick', x: x + w / 2, y: y + h / 2 }));
+      }} />}
       <Animated.View
         ref={addButton}
         collapsable={false}
@@ -344,9 +413,9 @@ export default function TasksScreen() {
           id={todayCreateBoundary}
           enabled={activeFilter === 'today'}
           disabled={!canCreate}
-          onPress={openFABSheet}
+          onPress={pressAdd}
           accessibilityRole="button"
-          accessibilityLabel={activeFilter === 'lists' ? tr("新建清单") : tr("新建任务")}
+          accessibilityLabel={tr(activeFilter === 'lists' ? '新建清单' : plan ? '添加任务' : '新建任务')}
           style={{
             flex: 1,
             borderRadius: 100,

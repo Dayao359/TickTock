@@ -45,7 +45,7 @@ const EdgeScrollView = forwardRef<ScrollView, Props>(function EdgeScrollView({
         </Svg>
       </Animated.View>
     </View>
-    <Animated.ScrollView {...props} ref={ref} style={style} showsVerticalScrollIndicator={false}
+    <Animated.ScrollView {...props} ref={ref} style={style} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}
       onScroll={trackScroll} scrollEventThrottle={scrollEventThrottle} />
   </>;
 });

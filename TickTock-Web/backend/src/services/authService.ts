@@ -329,17 +329,19 @@ export class AuthService {
    * 用户刷新 token
    */
   static async userRefreshToken(token: string) {
-    const rotated = await rotateRefreshSession('USER', token);
-    const user = await findActiveFrontendUser(rotated.subjectId);
-    if (!user) {
-      await revokeRefreshSessionsForSubject(prisma, 'USER', rotated.subjectId);
-      throw new AppError(401, 'User disabled or not found', 'UNAUTHORIZED');
-    }
-
-    const payload = { userId: user.id, email: user.email };
+    const rotated = await rotateRefreshSession('USER', token, async (id) => {
+      const user = await findActiveFrontendUser(id);
+      if (!user) {
+        await revokeRefreshSessionsForSubject(prisma, 'USER', id);
+        throw new AppError(401, 'User disabled or not found', 'UNAUTHORIZED');
+      }
+      return {
+        user: { id: user.id, email: user.email, name: user.name, ...(user.avatar ? { avatar: user.avatar } : {}) },
+        accessToken: signAccessToken({ userId: user.id, email: user.email }),
+      };
+    });
     return {
-      user: { id: user.id, email: user.email, name: user.name, ...(user.avatar ? {avatar:user.avatar} : {}) },
-      accessToken: signAccessToken(payload),
+      ...rotated.prepared!,
       refreshToken: rotated.token,
       refreshExpiresAt: rotated.expiresAt,
     };

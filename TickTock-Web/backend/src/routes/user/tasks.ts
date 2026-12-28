@@ -227,6 +227,14 @@ router.put(
    *               priority: { type: string, enum: [HIGH, MEDIUM, LOW, NONE] }
    *               completed: { type: boolean }
    *               completedAt: { type: string, format: date-time, nullable: true }
+   *               undoRepeat:
+   *                 type: object
+   *                 description: 取消完成时传回本次创建下一期的 repeatCreated，与 keepNextOccurrence 互斥
+   *                 required: [id, createdAt]
+   *                 properties:
+   *                   id: { type: string }
+   *                   createdAt: { type: string, format: date-time }
+   *               keepNextOccurrence: { type: boolean, enum: [true], description: 取消完成时保留下一期 }
    *               deleted: { type: boolean }
    *               pinned: { type: boolean }
    *               repeat: { type: string, enum: [NONE, DAILY, WEEKDAY, WEEKLY, MONTHLY, YEARLY, COMPLETION] }
@@ -242,7 +250,7 @@ router.put(
    *               groupId: { type: string, nullable: true }
    *     responses:
    *       200:
-   *         description: 成功
+   *         description: 本次新建下一期时 data.repeatCreated 包含 id 和 createdAt，撤销结果 data.repeatUndo 为 removed 或 preserved
    */
   '/:id',
   validateBody(updateTaskSchema),

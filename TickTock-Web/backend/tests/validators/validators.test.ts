@@ -13,6 +13,21 @@ import {
 } from '../../src/validators/admin';
 
 describe('Task validators', () => {
+  it('accepts an exact next occurrence or an explicit keep only when undoing a completion', () => {
+    const undoRepeat = { id: 'repeat_child', createdAt: '2026-12-27T09:12:13.105Z' };
+    const undo = { completed: false, undoRepeat };
+    const keep = { completed: false, keepNextOccurrence: true };
+    expect(updateTaskSchema.parse(undo)).toEqual(undo);
+    expect(updateTaskSchema.parse(keep)).toEqual(keep);
+    for (const invalid of [
+      { ...undo, ...keep }, { undoRepeat }, { ...undo, completed: true }, { ...keep, deleted: true },
+      { ...keep, keepNextOccurrence: false }, { ...undo, undoRepeat: null },
+      { ...undo, undoRepeat: { ...undoRepeat, id: '' } }, { ...undo, undoRepeat: { id: 'repeat_child' } },
+      { ...undo, undoRepeat: { ...undoRepeat, createdAt: '2026-12-27' } },
+      { ...undo, undoRepeat: { ...undoRepeat, userId: 'other' } },
+    ]) expect(updateTaskSchema.safeParse(invalid).success).toBe(false);
+  });
+
   it('validates completion timestamps and unit-specific intervals on both task endpoints', () => {
     for (const [repeatUnit, limit] of Object.entries({ day: 365, week: 52, month: 24, year: 10 })) {
       const data = { title: '清洗滤网', repeat: 'COMPLETION', repeatUnit };

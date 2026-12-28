@@ -1,3 +1,4 @@
+import { hasLocalAccountFocus } from '@/features/focus/accountTimer';
 import { apiClient } from '@/shared/api/client';
 import { dayInfo, WORK_CALENDARS } from '@/shared/lib/workCalendar';
 import { selectWorkspace } from '@/features/local/context';
@@ -24,6 +25,8 @@ jest.mock('@/shared/api/client', () => ({
   apiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
 }));
 const api = jest.mocked(apiClient);
+jest.mock('@/state/auth/useAuthStore', () => ({ useAuthStore: { getState: () => ({ user: { id: 'A' } }) } }));
+jest.mock('@/features/focus/accountTimer', () => ({ hasLocalAccountFocus: jest.fn() }));
 beforeEach(async () => {
   selectWorkspace(null);
   api.get.mockResolvedValueOnce({});
@@ -110,4 +113,41 @@ test('local profiles do not query a server or inherit the previous account calen
   selectWorkspace(null);
   api.get.mockResolvedValueOnce({});
   await expect(assertScheduleSupported({ repeat: 'completion' })).rejects.toThrow('不支持完成后重复');
+});
+
+test('cloud undo keeps a locally focused next task, including when its state cannot be verified', async () => {
+  const undoRepeat = { id: 'next', createdAt: '2026-12-27T00:00:00.000Z' };
+  const change = { completed: false, undoRepeat };
+  const focus = jest.mocked(hasLocalAccountFocus);
+  focus.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('unreadable')).mockResolvedValueOnce(false);
+  await tasksApi.update('live', change);
+  await tasksApi.update('unknown', change);
+  await tasksApi.update('safe', change);
+  selectWorkspace('preview');
+  await tasksApi.update('local', change);
+  expect(focus).toHaveBeenCalledTimes(3);
+  expect(focus).toHaveBeenCalledWith('A', 'next');
+  expect(api.put.mock.calls).toEqual([
+    ['/tasks/live', { completed: false, keepNextOccurrence: true }],
+    ['/tasks/unknown', { completed: false, keepNextOccurrence: true }],
+    ['/tasks/safe', change],
+    ['/tasks/local', change],
+  ]);
+});
+
+test('older servers cannot silently remove a manually retained completion repeat', async () => {
+  const change = { completed: false, completedAt: null, keepNextOccurrence: true };
+  api.get.mockResolvedValueOnce({ calendars: WORK_CALENDARS, completionRepeat: true });
+  await expect(tasksApi.update('a', change)).rejects.toThrow('保留下一期');
+  expect(api.put).not.toHaveBeenCalled();
+  await tasksApi.update('fixed', { completed: false, keepNextOccurrence: true });
+  selectWorkspace('preview');
+  await tasksApi.update('local', change);
+  expect(api.get).toHaveBeenCalledTimes(1);
+  selectWorkspace(null);
+  api.get.mockResolvedValueOnce({ repeatUndoPolicy: true });
+  await tasksApi.update('b', change);
+  await tasksApi.update('c', change);
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(api.put.mock.calls.map(([path]) => path)).toEqual(['/tasks/fixed', '/tasks/local', '/tasks/b', '/tasks/c']);
 });

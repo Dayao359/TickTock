@@ -1,10 +1,10 @@
 import { useTranslation } from '@/shared/i18n';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  ScrollView,
   Pressable,
   Keyboard,
   Platform,
@@ -109,6 +109,7 @@ export default function FocusScreen() {
   const reducedMotion = useReducedMotion();
   const tasks = useWorkspaceStore(s => s.tasks);
   const isDark = useUIStore((s) => s.isDark);
+  const backgroundColor = isDark ? '#111827' : '#F9FAFB';
 
   const options = useFocusClock(s => s.options);
   const [settings, setSettings] = useState(false);
@@ -301,9 +302,11 @@ export default function FocusScreen() {
   return (
     <View
       className="flex-1"
-      style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}
+      style={{ backgroundColor }}
     >
-      <ScrollView
+      <EdgeScrollView
+        edgeColor={backgroundColor}
+        showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
         contentContainerStyle={{
           flexGrow: 1,
@@ -438,7 +441,7 @@ export default function FocusScreen() {
 
       {!pinControls && controls}
       </View>
-      </ScrollView>
+      </EdgeScrollView>
       {pinControls && <View style={{ paddingTop: 4, paddingBottom: tabBarInset }}>{controls}</View>}
       {durationAnchor && status === 'idle' &&
         <FocusDurationPicker anchor={durationAnchor} duration={duration}

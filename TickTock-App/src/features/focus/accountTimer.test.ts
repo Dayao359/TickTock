@@ -1,4 +1,4 @@
-import { changeAccountTimer, readAccountTimer, uploadFocusRecords } from './accountTimer';
+import { changeAccountTimer, hasLocalAccountFocus, readAccountTimer, uploadFocusRecords } from './accountTimer';
 import { secondsLeft } from './timerState';
 import { persistServer } from '@/shared/config/server';
 import { focusApi } from './api/focusApi';
@@ -24,6 +24,23 @@ beforeEach(() => {
   save.mockReset().mockResolvedValue({ success: true } as never);
 });
 afterEach(() => jest.useRealTimers());
+
+test('protects the next occurrence while its timer is live, paused, or awaiting upload', async () => {
+  await changeAccountTimer('A', 'start', 180, 'next');
+  expect(await hasLocalAccountFocus('A', 'next')).toBe(true);
+  expect(await hasLocalAccountFocus('A', 'another')).toBe(false);
+  expect(await hasLocalAccountFocus('B', 'next')).toBe(false);
+  await persistServer('https://other.example.test');
+  expect(await hasLocalAccountFocus('A', 'next')).toBe(false);
+  await persistServer(null);
+  jest.setSystemTime(start + 95_000);
+  await changeAccountTimer('A', 'pause', 180, null);
+  expect(await hasLocalAccountFocus('A', 'next')).toBe(true);
+  await changeAccountTimer('A', 'stop', 180, null);
+  expect(await hasLocalAccountFocus('A', 'next')).toBe(true);
+  await uploadFocusRecords('A', () => true);
+  expect(await hasLocalAccountFocus('A', 'next')).toBe(false);
+});
 
 test('persisted deadlines survive sleep, account switches and concurrent completion with a retry', async () => {
   const timer = await changeAccountTimer('A', 'start', 180, 'cloud-task-1');

@@ -3,4 +3,4 @@ export const filterTaskBoundary = (filter: string, id: string) => `filter-task-$
 export const todayCreateBoundary = 'today-create-task';
 export const matrixCreateBoundary = (quadrant: string) => `matrix-create-${quadrant}`;
 
-export const taskFilterLabels = { today: '今日', done: '已完成', trash: '回收站' } as const;
+export const taskFilterLabels = { lists: '清单', today: '今日', trash: '回收站' } as const;

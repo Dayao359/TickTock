@@ -1,9 +1,10 @@
 import { apiClient } from '@/shared/api/client';
 import type { ApiResponse, TaskListResponse } from '@/shared/api/types';
-import type { Task } from '@/shared/types';
+import type { RepeatOccurrence, Task } from '@/shared/types';
+import { hasLocalAccountFocus } from '@/features/focus/accountTimer';
 import { localProfileId, workspaceGeneration } from '@/features/local/context';
 import { t as tr } from '@/shared/i18n';
-import { assertScheduleSupported, needsWorkCalendar } from './workCalendar';
+import { assertRepeatUndoSupported, assertScheduleSupported, needsWorkCalendar } from './workCalendar';
 
 type CreateTask = Pick<Task, 'title'> & Partial<Pick<Task, 'groupId' | 'content' | 'date' | 'tags' | 'attachments' |
   'repeatDays' | 'repeatAnchor' | 'repeatMonth' | 'repeatInterval' | 'repeatUnit' | 'restPolicy' |
@@ -12,13 +13,38 @@ type CreateTask = Pick<Task, 'title'> & Partial<Pick<Task, 'groupId' | 'content'
   repeat?: Uppercase<Task['repeat']>;
 };
 
+async function protectAccountFocus(data: Record<string, unknown>) {
+  const next = data.undoRepeat;
+  if (!next || typeof next !== 'object' || !('id' in next) || typeof next.id !== 'string') return data;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- auth loads the workspace, so resolve it only after initialization.
+  const { useAuthStore }: typeof import('@/state/auth/useAuthStore') = require('@/state/auth/useAuthStore');
+  const account = useAuthStore.getState().user?.id;
+  if (account && !await hasLocalAccountFocus(account, next.id).catch(() => true)) return data;
+  const safe = { ...data };
+  delete safe.undoRepeat;
+  safe.keepNextOccurrence = true;
+  return safe;
+}
+
 async function writeTask(method: 'post' | 'put', url: string, data: Record<string, unknown>) {
-  if (!localProfileId && needsWorkCalendar(data)) {
-    const epoch = workspaceGeneration;
-    await assertScheduleSupported(data);
+  const epoch = workspaceGeneration;
+  if (!localProfileId && data.undoRepeat) {
+    data = await protectAccountFocus(data);
     if (epoch !== workspaceGeneration) throw Error(tr('工作区已切换'));
   }
-  return apiClient[method]<ApiResponse<Task & { repeatUndo?: 'removed' | 'preserved'; repeatUnavailable?: boolean }>>(url, data);
+  // Completion-based repeats send completedAt: null on uncheck. Older servers
+  // silently discard the keep flag and would remove the next occurrence.
+  const guardKeep = data.keepNextOccurrence === true && data.completedAt === null;
+  if (!localProfileId && (guardKeep || needsWorkCalendar(data))) {
+    if (guardKeep) await assertRepeatUndoSupported();
+    else await assertScheduleSupported(data);
+    if (epoch !== workspaceGeneration) throw Error(tr('工作区已切换'));
+  }
+  return apiClient[method]<ApiResponse<Task & {
+    repeatCreated?: RepeatOccurrence;
+    repeatUndo?: 'removed' | 'preserved';
+    repeatUnavailable?: boolean;
+  }>>(url, data);
 }
 
 export const tasksApi = {

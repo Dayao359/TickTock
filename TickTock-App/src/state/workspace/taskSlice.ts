@@ -1,5 +1,6 @@
 import { t as tr } from '@/shared/i18n';
 import { tasksApi } from '@/features/tasks/api/tasksApi';
+import { RepeatPolicyError } from '@/features/tasks/api/workCalendar';
 import { workspaceGeneration } from '@/features/local/context';
 import { getTodayStr, normalizeTask } from '@/shared/lib/taskUtils';
 import type { Priority, Task } from '@/shared/types';
@@ -14,32 +15,54 @@ function completionToggle(
   get: Parameters<WorkspaceSlice<TaskSlice>>[1],
 ): TaskSlice['toggleComplete'] {
   const pending = new Set<string>();
-  return async (id) => {
+  return async (id, restoreAt, options) => {
+    const epoch = workspaceGeneration;
     const task = get().tasks.find((item) => item.id === id);
-    if (!task || pending.has(id)) return;
+    if (!task || pending.has(id)) return false;
     pending.add(id);
     const completed = !task.completed;
-    const completedAt = completed ? new Date().toISOString() : null;
+    const completedAt = completed ? restoreAt ?? new Date().toISOString() : null;
     const byCompletion = task.repeat === 'completion';
+    const repeating = task.repeat !== 'none';
+    const undoRepeat = options?.undoRepeat;
+    const notice = (message: string, type?: 'warning') => {
+      if (options?.onNotice) return options.onNotice(message);
+      // Widget clicks can run without a mounted UI.
+      const { showToast }: typeof import('@/shared/components/ui/Toast') = require('@/shared/components/ui/Toast');
+      if (type) showToast(message, type);
+      else showToast(message);
+    };
     set(state => ({
       tasks: state.tasks.map(item => item.id === id ? { ...item, completed, completedAt } : item),
     }));
     try {
-      const response = await tasksApi.update(id, byCompletion ? { completed, completedAt } : { completed });
+      const response = await tasksApi.update(id, {
+        completed,
+        ...((byCompletion || restoreAt) && { completedAt }),
+        ...(!completed && repeating && (undoRepeat ? { undoRepeat } : { keepNextOccurrence: true })),
+      });
+      if (epoch !== workspaceGeneration) return false;
       if (!response.success) throw Error(tr('任务未保存'));
-      if (response.data?.repeatUndo || response.data?.repeatUnavailable) {
-        // The workspace also runs headlessly for widget clicks, without a mounted UI.
-        const { showToast }: typeof import('@/shared/components/ui/Toast') = require('@/shared/components/ui/Toast');
-        if (response.data.repeatUnavailable) showToast(tr('任务已完成，当前日历中没有可用的下期日期'), 'warning');
-        else showToast(tr(response.data.repeatUndo === 'removed' ? '已撤销下一期任务' : '下一期已有变更，已保留'));
+      if (byCompletion || (repeating && (completed || undoRepeat))) await get().reloadData();
+      if (epoch !== workspaceGeneration) return false;
+      const data = response.data;
+      if (completed && repeating && data?.repeatCreated) options?.onCreated?.(data.repeatCreated);
+      if (data?.repeatUnavailable) notice(tr('任务已完成，当前日历中没有可用的下期日期'), 'warning');
+      if (data?.repeatUndo) {
+        notice(data.repeatUndo === 'removed' ? tr('已撤销下一期任务')
+          : undoRepeat ? tr('下一期已有变更，已保留') : tr('下一期已保留'));
       }
-      if (byCompletion || (completed && task.repeat !== 'none')) await get().reloadData();
+      return true;
     } catch (error) {
-      console.error('更新失败:', error);
+      if (epoch !== workspaceGeneration) return false;
+      if (error instanceof RepeatPolicyError) {
+        notice(error.message, 'warning');
+      } else console.error('更新失败:', error);
       set(state => ({
         tasks: state.tasks.map(item => item.id === id && item.completed === completed
           ? { ...item, completed: task.completed, completedAt: task.completedAt } : item),
       }));
+      return false;
     } finally {
       pending.delete(id);
     }
@@ -120,11 +143,13 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
 
   // Apply only acknowledged updates. A failed request must not roll back its siblings.
   setTasksTrashed: async (ids, deleted) => {
+    const epoch = workspaceGeneration;
     const successes: string[] = [];
     const unique = [...new Set(ids)];
     for (let start = 0; start < unique.length; start += 4) {
       const batch = unique.slice(start, start + 4);
       const results = await Promise.allSettled(batch.map(id => tasksApi.update(id, { deleted })));
+      if (epoch !== workspaceGeneration) break;
       const acknowledged = new Set(batch.filter((_, i) => {
         const result = results[i];
         return result.status === 'fulfilled' && result.value.success;
@@ -139,48 +164,23 @@ export const createTaskSlice: WorkspaceSlice<TaskSlice> = (set, get) => ({
   },
 
   softDeleteTask: async (id) => {
-    await get().updateTask(id, {
-      deleted: true,
-      completed: false,
-      deletedAt: new Date().toISOString(),
-    });
+    await get().setTasksTrashed([id], true);
   },
 
   restoreTask: async (id) => {
-    await get().updateTask(id, { deleted: false, deletedAt: undefined });
+    await get().setTasksTrashed([id], false);
   },
 
   permanentDeleteTask: async (id) => {
+    const epoch = workspaceGeneration;
     try {
       const response = await tasksApi.delete(id);
-      if (!response.success) return false;
+      if (!response.success || epoch !== workspaceGeneration) return false;
       set((state) => ({ tasks: state.tasks.filter((task) => task.id !== id) }));
       return true;
     } catch (error) {
       console.error('永久删除失败:', error);
       return false;
-    }
-  },
-
-  emptyTrash: async () => {
-    const trashTasks = get().tasks.filter((task) => task.deleted);
-    if (trashTasks.length === 0) return;
-
-    const deletedIds = new Set<string>();
-    const batchSize = 5;
-    for (let index = 0; index < trashTasks.length; index += batchSize) {
-      const batch = trashTasks.slice(index, index + batchSize);
-      const results = await Promise.allSettled(batch.map((task) => tasksApi.delete(task.id)));
-      results.forEach((result, resultIndex) => {
-        if (result.status === 'fulfilled') deletedIds.add(batch[resultIndex].id);
-      });
-      if (results.some((result) => result.status === 'rejected')) {
-        console.error('清空回收站时存在删除失败的任务');
-      }
-    }
-
-    if (deletedIds.size > 0) {
-      set((state) => ({ tasks: state.tasks.filter((task) => !deletedIds.has(task.id)) }));
     }
   },
 

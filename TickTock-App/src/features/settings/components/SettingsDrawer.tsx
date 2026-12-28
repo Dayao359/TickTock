@@ -1,3 +1,4 @@
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { FeedbackLinks } from './FeedbackLinks';
 import { showDialog } from '@/shared/components/ui/AppDialog';
 import { useCallback, useEffect, useState } from 'react';
@@ -9,7 +10,6 @@ import {
   useWindowDimensions,
   Linking,
   Pressable,
-  ScrollView,
   Share,
   StatusBar,
   Text,
@@ -70,6 +70,7 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
   const [showThemeSheet, setShowThemeSheet] = useState(false);
   const [showLanguageSheet, setShowLanguageSheet] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const drawerColor = isDark ? '#111827' : '#F9FAFB';
   const [showFeedback, setShowFeedback] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const focused = useIsFocused();
@@ -207,7 +208,7 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
           {
             width: DRAWER_WIDTH,
             borderTopRightRadius: 16,
-            backgroundColor: isDark ? '#111827' : '#F9FAFB',
+            backgroundColor: drawerColor,
             shadowColor: '#000',
             shadowOffset: { width: 4, height: 0 },
             shadowOpacity: 0.15,
@@ -217,14 +218,15 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
         ]}
         pointerEvents={isOpen ? 'auto' : 'none'}
       >
-        <ScrollView
+        <EdgeScrollView
+          edgeColor={drawerColor}
+          edgeRadius={16}
           className="flex-1 px-4"
           contentContainerStyle={{
             flexGrow: 1,
             paddingTop: insets.top + 24,
             paddingBottom: insets.bottom + 16,
           }}
-          showsVerticalScrollIndicator={false}
         >
           <ProfileCard user={user} isDark={isDark} onPress={() => router.push('/profile-edit')} />
           {!localId && <SettingsSection title={tr("账户")} items={accountItems} isDark={isDark} />}
@@ -244,10 +246,10 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
               {APP_NAME} v{appVersion}
             </Text>
           </View>
-        </ScrollView>
+        </EdgeScrollView>
       </Animated.View>
       <BottomSheet isOpen={showFeedback} onClose={() => setShowFeedback(false)}>
-        <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - 160) }} contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}>
+        <EdgeScrollView edgeColor={isDark ? "#1F2937" : "#FFFFFF"} style={{ maxHeight: Math.max(120, height - insets.top - 160) }} contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}>
           <Text
             className="text-lg font-bold mb-4"
             style={{ color: isDark ? '#F3F4F6' : '#1F2937' }}
@@ -280,7 +282,7 @@ export default function SettingsDrawer({ isOpen, onClose }: SettingsDrawerProps)
               <Text className="ml-2 font-semibold text-white">{tr("打开邮箱")}</Text>
             </Pressable>
           </>}
-        </ScrollView>
+        </EdgeScrollView>
       </BottomSheet>
       <BottomSheet isOpen={showAbout} onClose={() => setShowAbout(false)}>
         <Text style={{ color: isDark ? '#F3F4F6' : '#1F2937' }} className="text-lg font-bold mt-2">

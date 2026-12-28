@@ -3,6 +3,7 @@ import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useReducedMotion, withTiming } from 'react-native-reanimated';
 import { normalizeTask } from '@/shared/lib/taskUtils';
+import { selectWorkspace } from '@/features/local/context';
 import TodayAgenda from './TodayAgenda';
 
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
@@ -28,6 +29,7 @@ const sections = {
   overdue: [normalizeTask({ id: 'a', title: '退书' })],
   today: [normalizeTask({ id: 'b', title: '开会' })],
   future: [normalizeTask({ id: 'c', title: '出差' })],
+  done: [normalizeTask({ id: 'd', title: '浇花', completed: true })],
 };
 const allRows = { includeHiddenElements: true };
 function agenda(searching = false, revealId?: string) {
@@ -52,6 +54,7 @@ function flushPending() {
 }
 
 beforeEach(() => {
+  selectWorkspace(null);
   jest.clearAllMocks();
   jest.mocked(useReducedMotion).mockReturnValue(false);
   mockPending.length = 0;
@@ -65,6 +68,34 @@ test('overdue and today start expanded while future is initially unmounted', () 
   expect(screen.getByText('退书')).toBeTruthy();
   expect(screen.getByText('开会')).toBeTruthy();
   expect(screen.queryByText('出差', allRows)).toBeNull();
+  expect(screen.getByRole('button', { name: '今日完成 1', expanded: false })).toBeTruthy();
+  expect(screen.queryByText('浇花', allRows)).toBeNull();
+});
+
+test('temporary search expansion restores explicit choices even when an empty section was hidden', () => {
+  const view = render(agenda());
+  fireEvent.press(screen.getByLabelText('今天 1'));
+  fireEvent.press(screen.getByLabelText('今日完成 1'));
+  view.rerender(agenda(true));
+  expect(screen.getByText('开会')).toBeTruthy();
+  expect(screen.getByText('出差')).toBeTruthy();
+  view.rerender(<TodayAgenda {...agenda().props} sections={{ ...sections, today: [] }} />);
+  expect(screen.queryByLabelText('今天 1')).toBeNull();
+  view.rerender(agenda());
+  expect(screen.getByRole('button', { name: '今天 1', expanded: false })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '未来 1', expanded: false })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '今日完成 1', expanded: true })).toBeTruthy();
+});
+
+test('selects only the visible group, including completed rows and excluding in-flight exits', () => {
+  const choose = jest.fn();
+  const rows = { ...sections, today: [...sections.today, normalizeTask({ id: 'exit', completed: true })] };
+  render(<TodayAgenda {...agenda().props} sections={rows} selected={new Set(['b'])} onSelectGroup={choose} />);
+  fireEvent.press(screen.getByLabelText('取消全选 今天'));
+  expect(choose).toHaveBeenLastCalledWith(sections.today);
+  fireEvent.press(screen.getByLabelText('全选 今日完成'));
+  expect(choose).toHaveBeenLastCalledWith(sections.done);
+  expect(screen.getByText('浇花')).toBeTruthy();
 });
 
 test('first expansion waits for measured content and clips rows without fading the entire group', () => {

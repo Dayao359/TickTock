@@ -1,7 +1,8 @@
 import { useTranslation } from '@/shared/i18n';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { memo, useState, useLayoutEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
-import { StyleSheet, View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { StyleSheet, View, Text, Pressable, RefreshControl } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Transition from 'react-native-screen-transitions';
@@ -160,6 +161,7 @@ export default function MatrixScreen() {
   const reloadData = useWorkspaceStore(s => s.reloadData);
   const toggleComplete = useWorkspaceStore(s => s.toggleComplete);
   const isDark = useUIStore((s) => s.isDark);
+  const backgroundColor = isDark ? '#111827' : '#F9FAFB';
 
   const [expandedQuadrants, setExpandedQuadrants] = useState<Set<string>>(() => new Set());
   const [heights, setHeights] = useState(() => QUADRANTS.map(() => 0));
@@ -205,12 +207,14 @@ export default function MatrixScreen() {
   }), [router]);
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
+    <View className="flex-1" style={{ backgroundColor }}>
 
-      <ScrollView
+      <EdgeScrollView
+        edgeColor={backgroundColor}
+        showsVerticalScrollIndicator={false}
         className="flex-1 px-4"
         removeClippedSubviews={false}
-        style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}
+        style={{ backgroundColor }}
         contentContainerStyle={{ paddingBottom: 96 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={reloadData} />}
       >
@@ -255,7 +259,7 @@ export default function MatrixScreen() {
         })}
         <View pointerEvents="none" style={{ height: Math.max(total, reserved) }} />
         </View>
-      </ScrollView>
+      </EdgeScrollView>
 
     </View>
   );

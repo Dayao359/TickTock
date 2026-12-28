@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { MotionModal } from '@/shared/components/ui/MotionWindow';
@@ -34,6 +35,7 @@ export default function StartupUpdateCard({ offer, later, update, pending, error
   const ink = dark ? '#F1F5F9' : '#17243A';
   const muted = dark ? '#BAC6D8' : '#5F6F87';
   const accent = dark ? '#95BAFF' : '#245FE3';
+  const notesColor = dark ? '#2C3748' : '#F7F9FC';
   const { release, kind, downloaded } = offer;
   const notes = releaseNotes(release.notes);
   const hint = downloaded ? tr('安装包已下载，安装时需要系统确认')
@@ -72,16 +74,19 @@ export default function StartupUpdateCard({ offer, later, update, pending, error
             </View>
           </View>
           {!!notes.length && (
-            <ScrollView style={[styles.notes, {
-              maxHeight: Math.min(height * 0.38, 260), backgroundColor: dark ? '#2C3748' : '#F7F9FC',
-            }]} contentContainerStyle={{ gap: 12, paddingHorizontal: 12, paddingVertical: 14 }}>
-              {notes.map((note, index) => (
-                <View key={index} style={{ flexDirection: 'row', gap: 9 }}>
-                  <Ionicons name={noteIcon(note)} size={17} color={accent} style={{ marginTop: 1 }} />
-                  <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: ink }}>{note}</Text>
-                </View>
-              ))}
-            </ScrollView>
+            <View style={{ flexShrink: 1 }}>
+              <EdgeScrollView edgeColor={notesColor} edgeRadius={styles.notes.borderRadius}
+                style={[styles.notes, {
+                  maxHeight: Math.min(height * 0.38, 260), backgroundColor: notesColor,
+                }]} contentContainerStyle={{ gap: 12, paddingHorizontal: 12, paddingVertical: 14 }}>
+                {notes.map((note, index) => (
+                  <View key={index} style={{ flexDirection: 'row', gap: 9 }}>
+                    <Ionicons name={noteIcon(note)} size={17} color={accent} style={{ marginTop: 1 }} />
+                    <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: ink }}>{note}</Text>
+                  </View>
+                ))}
+              </EdgeScrollView>
+            </View>
           )}
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
             <Ionicons name={error ? 'alert-circle-outline' : downloaded ? 'shield-checkmark-outline'

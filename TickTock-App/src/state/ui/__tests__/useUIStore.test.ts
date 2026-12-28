@@ -1,4 +1,4 @@
-import { useUIStore } from '@/state/ui/useUIStore';
+import { taskStartLabels, useUIStore } from '@/state/ui/useUIStore';
 import * as SecureStore from 'expo-secure-store';
 
 const mockedGetItemAsync = jest.mocked(SecureStore.getItemAsync);
@@ -78,12 +78,23 @@ describe('首次进入任务', () => {
   });
 
   it('保存新默认值后立即应用，重新启动时读回', async () => {
+    await useUIStore.getState().loadStartPreferences();
+    await useUIStore.getState().setTaskStart('lists');
+    expect(useUIStore.getState()).toMatchObject({ taskStart: 'lists', initialTaskFilter: 'lists' });
     mockedGetItemAsync.mockResolvedValueOnce('lists');
     await useUIStore.getState().loadStartPreferences();
-    await useUIStore.getState().setTaskStart('done');
-    expect(useUIStore.getState()).toMatchObject({ taskStart: 'done', initialTaskFilter: 'done' });
-    mockedGetItemAsync.mockResolvedValueOnce('done');
+    expect(useUIStore.getState().initialTaskFilter).toBe('lists');
+  });
+
+  it('任务分页依次为清单、今日和回收站', () => {
+    expect(Object.keys(taskStartLabels)).toEqual(['lists', 'today', 'trash']);
+  });
+
+  it.each([['done', 'today'], ['trash', 'trash']])('升级后旧分页 %s 读取为 %s', async (legacy, expected) => {
+    mockedGetItemAsync.mockResolvedValueOnce(legacy);
     await useUIStore.getState().loadStartPreferences();
-    expect(useUIStore.getState().initialTaskFilter).toBe('done');
+    expect(useUIStore.getState()).toMatchObject({
+      taskStart: expected, initialTaskFilter: expected, hasTaskStartPreference: true,
+    });
   });
 });

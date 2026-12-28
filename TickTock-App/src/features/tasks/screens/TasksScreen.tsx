@@ -3,17 +3,24 @@ import { showDialog } from '@/shared/components/ui/AppDialog';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
+  Keyboard,
   View,
   Text,
   RefreshControl,
-  TextInput,
-  ScrollView,
+  type ScrollView,
   Pressable,
   useWindowDimensions,
 } from 'react-native';
 import { SectionPager, taskSections, useSectionPosition } from '@/shared/components/navigation/SectionPager';
-import { usePathname, useRouter } from 'expo-router';
-import { openTaskFocus } from '@/features/focus/taskFocus';
+import { usePathname } from 'expo-router';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useTabPan } from '@/shared/components/navigation/SwipeableTabPager';
+import { todayProgress } from '../taskOperations';
+import { useTaskControls } from '../components/TaskControls';
+import { useTaskBack } from '../components/taskBack';
+import TaskSearch from '../components/TaskSearch';
+import TrashSection from './TrashSection';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import Transition from 'react-native-screen-transitions';
@@ -21,26 +28,25 @@ import Animated, { clamp, useDerivedValue } from 'react-native-reanimated';
 import { useActionPop } from '@/shared/components/navigation/useActionPop';
 import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
 import { filterTaskBoundary, taskFilterLabels, todayCreateBoundary } from '../listMotion';
-import { taskAddButtonPosition } from '../taskLayout';
+import { taskAddButtonPosition, taskMetadataHeight } from '../taskLayout';
 import FilterPill from '@/shared/components/ui/FilterPill';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import TaskCard from '@/features/tasks/components/TaskCard';
 import ListCard from '../components/ListCard';
 import TodayAgenda, { useLocalDay } from '../components/TodayAgenda';
 import { useAgendaCompletion } from '../components/AgendaCompletion';
-import { defaultListId, groupAgenda, listIdFor, pendingCount, taskLists } from '../taskViews';
+import { defaultListId, groupAgenda, listIdFor, matchesTask, searchAllLists, taskLists } from '../taskViews';
 import type { Task } from '@/shared/types';
 import ListSlide from '../components/ListSlide';
-import TaskListDetail from '../components/TaskListDetail';
+import TaskListDetail, { ListTaskSections } from '../components/TaskListDetail';
 import { useOpenTaskInput } from '@/features/tasks/components/TaskInputDialog';
-import { useUIStore } from '@/state/ui/useUIStore';
+import { useUIStore, type TaskStart } from '@/state/ui/useUIStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-type FilterId = 'lists' | keyof typeof taskFilterLabels;
-const doneIndex = taskSections.indexOf('done');
+const trashIndex = taskSections.indexOf('trash');
 
 export default function TasksScreen() {
   const tr = useTranslation();
-  const router = useRouter();
   const path = usePathname();
   const settingsOpen = useUIStore(s => s.isSettingsOpen);
   const isDark = useUIStore((s) => s.isDark);
@@ -50,13 +56,7 @@ export default function TasksScreen() {
     tasks,
     groups,
     hydrated,
-    loading,
     reloadData,
-    toggleComplete,
-    permanentDeleteTask,
-    setTasksTrashed,
-    emptyTrash,
-    getTasksByFilter,
     deleteGroup,
   } = useWorkspaceStore();
 
@@ -67,61 +67,88 @@ export default function TasksScreen() {
   const defaultName = useWorkspaceStore(s => s.defaultListName) ?? tr('默认清单');
   const lists = useMemo(() => taskLists(groups, defaultName), [groups, defaultName]);
   const group = lists.find(item => item.id === listId);
-  const [detailBlocked, setDetailBlocked] = useState(false);
+  const [{ blocked: detailBlocked, swipeBack: detailBack }, setDetailState] =
+    useState<{ blocked: boolean; swipeBack?: () => void }>({ blocked: false });
+  const updateDetail = useCallback((blocked: boolean, swipeBack?: () => void) => {
+    setDetailState(state => state.blocked === blocked && state.swipeBack === swipeBack ? state : { blocked, swipeBack });
+  }, []);
   const closeList = useCallback(() => useViewState.setState({ listId: undefined }), []);
   useEffect(() => {
     if (hydrated && listId && !group) closeList();
   }, [hydrated, listId, group, closeList]);
   const listVisible = path === '/tasks' && activeFilter === 'lists';
+  const directoryActive = listVisible && !group && !settingsOpen;
+  const todayActive = activeFilter === 'today' && path === '/tasks' && !settingsOpen;
   const { width, fontScale } = useWindowDimensions();
-  // Reserve one text line plus the priority badge's vertical padding.
-  const metadataRowHeight = Math.ceil(16 * fontScale + 4);
+  const metadataRowHeight = taskMetadataHeight(fontScale);
   const progress = useSectionPosition('tasks');
-  const canCreate = activeFilter === 'today' || (activeFilter === 'lists' && !group);
-  // The button stays full size across Lists and Today, then shrinks on the way to Done.
-  const insideList = !!group;
-  const addVisibility = useDerivedValue(() => {
-    const visibility = clamp(doneIndex - progress.value, 0, 1);
-    return insideList ? Math.min(visibility, clamp(progress.value, 0, 1)) : visibility;
-  });
-  const { button: addButtonStyle, glyph: plusStyle } = useActionPop(addVisibility, canCreate);
   const [searchQuery, setSearchQuery] = useState('');
+  const [listSearch, setListSearch] = useState('');
+  const searchingLists = !!listSearch.trim();
+  const results = useMemo(() => searchAllLists(tasks, listSearch), [tasks, listSearch]);
+  const resultsScroll = useRef<ScrollView>(null);
   const openTaskInput = useOpenTaskInput();
   const addButton = useRef<View>(null);
-  // --- Derived data ---
-
   const today = useLocalDay();
-  const listScroll = useScrollMemory('tasks-lists');
+  const listScroll = useScrollMemory(searchingLists ? 'tasks-search' : 'tasks-lists');
   const todayScroll = useScrollMemory('tasks-today');
-  const doneScroll = useScrollMemory('tasks-done');
-  const trashScroll = useScrollMemory('tasks-trash');
   const [revealId, setRevealId] = useState<string>();
-  const { leaving, complete, release } = useAgendaCompletion();
+  const { leaving, retain, release } = useAgendaCompletion();
   const agenda = useMemo(() => groupAgenda(tasks, today, leaving), [tasks, today, leaving]);
-  const todayCount = pendingCount(agenda.overdue) + pendingCount(agenda.today);
-  const doneTasks = getTasksByFilter('done');
-  const trashTasks = getTasksByFilter('trash');
-
-  const filterTabs = useMemo(
-    () => [
-      { id: 'lists', label: tr("清单"), count: lists.length },
-      { id: 'today', label: tr(taskFilterLabels.today), count: todayCount },
-      { id: 'done', label: tr(taskFilterLabels.done), count: doneTasks.length },
-      { id: 'trash', label: tr(taskFilterLabels.trash), count: trashTasks.length },
-    ],
-    [tr, lists.length, todayCount, doneTasks.length, trashTasks.length],
-  );
+  const counts = useMemo(() => todayProgress(tasks, today), [tasks, today]);
+  const todayCount = counts.late + counts.remaining;
+  const deleted = useMemo(() => tasks.filter(task => task.deleted)
+    .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')), [tasks]);
+  const sourceLists = useMemo(() => new Map(lists.map(item => [item.id, item])), [lists]);
+  const tabCounts = { lists: lists.length, today: todayCount, trash: deleted.length };
+  const filterTabs = taskSections.map(id => ({ id, label: tr(taskFilterLabels[id]), count: tabCounts[id] }));
 
   const query = searchQuery.trim().toLowerCase();
-  const matching = (rows: Task[]) => query
-    ? rows.filter(task => task.title.toLowerCase().includes(query) ||
-        task.tags.some(tag => tag.toLowerCase().includes(query)))
-    : rows;
+  const matching = (rows: Task[]) => query ? rows.filter(task => matchesTask(task, query)) : rows;
   const sections = {
     overdue: matching(agenda.overdue),
     today: matching(agenda.today),
     future: matching(agenda.future),
+    done: matching(agenda.done),
   };
+  const controls = useTaskControls({
+    active: todayActive,
+    rows: [...sections.overdue, ...sections.today, ...sections.future, ...sections.done],
+    retain,
+  });
+  const listControls = useTaskControls({
+    active: directoryActive && searchingLists,
+    rows: results,
+  });
+  const [trashBack, setTrashBack] = useState<() => void>();
+  const updateTrashBack = useCallback((back?: () => void) => setTrashBack(() => back), []);
+  const swipeBack = controls.swipeBack ?? listControls.swipeBack ??
+    (activeFilter === 'trash' ? trashBack : listVisible && group ? detailBack : undefined);
+  const pager = useTabPan();
+  const exitSelection = useMemo(() => {
+    const gesture = Gesture.Pan().enabled(!!swipeBack).maxPointers(1)
+      .activeOffsetX([-10, 10]).failOffsetY([-12, 12])
+      .onEnd(({ translationX, velocityX }, completed) => {
+        if (!completed || !swipeBack) return;
+        const distance = Math.abs(translationX);
+        if (distance >= 52 || (distance >= 22 && Math.abs(velocityX) >= 560 && velocityX * translationX > 0)) {
+          scheduleOnRN(swipeBack);
+        }
+      });
+    return pager ? gesture.blocksExternalGesture(pager) : gesture;
+  }, [pager, swipeBack]);
+  const clearListSearch = useCallback(() => setListSearch(''), []);
+  useTaskBack(directoryActive && searchingLists && !listControls.blocked, clearListSearch);
+  const hideListAdd = !!group || searchingLists;
+  const choosing = !!controls.selected;
+  const canCreate = activeFilter === 'today' ? !choosing : activeFilter === 'lists' && !hideListAdd;
+  const addVisibility = useDerivedValue(() => {
+    if (hideListAdd && choosing) return 0;
+    if (choosing) return clamp(1 - progress.value, 0, 1);
+    const beforeTrash = clamp(trashIndex - progress.value, 0, 1);
+    return hideListAdd ? Math.min(beforeTrash, clamp(progress.value, 0, 1)) : beforeTrash;
+  });
+  const { button: addButtonStyle, glyph: plusStyle } = useActionPop(addVisibility, canCreate);
 
   const groupTaskCounts = useMemo(() => {
     const map = new Map<string, { total: number; completed: number }>();
@@ -138,30 +165,16 @@ export default function TasksScreen() {
 
   // --- Handlers ---
 
-  const onRefresh = useCallback(() => reloadData(), [reloadData]);
-
-  const handleToggleComplete = useCallback((id: string) => toggleComplete(id), [toggleComplete]);
-
-  const handleDeleteTask = useCallback(
-    (id: string) => {
-      showDialog(tr("永久删除"), tr("此操作不可撤销，确认删除？"), [
-        { text: tr("取消"), style: 'cancel' },
-        { text: tr("删除"), style: 'destructive', onPress: async () => {
-          if (!(await permanentDeleteTask(id))) showDialog(tr("删除失败"), tr("请稍后重试"));
-        } },
-      ]);
-    },
-    [tr, permanentDeleteTask],
-  );
-
-  const handleEmptyTrash = useCallback(() => {
-    showDialog(tr("清空回收站"), tr("将永久删除所有回收站中的任务，确认？"), [
-      { text: tr("取消"), style: 'cancel' },
-      { text: tr("清空"), style: 'destructive', onPress: () => emptyTrash() },
-    ]);
-  }, [tr, emptyTrash]);
+  // Only the page the user pulled should display a spinner, never a background reload.
+  const [refreshing, setRefreshing] = useState<TaskStart>();
+  const onRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(activeFilter);
+    try { await reloadData(); } finally { setRefreshing(undefined); }
+  }, [activeFilter, refreshing, reloadData]);
 
   const openFABSheet = useCallback(() => {
+    Keyboard.dismiss();
     if (activeFilter === 'lists') {
       openTaskInput({ kind: 'createList' }, addButton.current);
     } else {
@@ -175,21 +188,24 @@ export default function TasksScreen() {
   if (!initialFilter) return null;
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
+    <GestureDetector gesture={exitSelection} touchAction="pan-y">
+    <View collapsable={false} className="flex-1" style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
       <FilterPill
+        swipeEnabled={!swipeBack}
         tabs={filterTabs}
         activeId={activeFilter}
         swipePosition={progress}
-        onChange={(id) => useViewState.setState({ filter: id as FilterId })}
+        onChange={(id) => useViewState.setState({ filter: id as TaskStart })}
       />
 
       <SectionPager tab="tasks">
         {taskSections.map((filter) => {
           if (filter === 'lists') {
-            const directory = (
-              <ScrollView {...listScroll} nestedScrollEnabled className="flex-1"
+            const cards = (
+              <EdgeScrollView edgeColor={isDark ? '#111827' : '#F9FAFB'} {...listScroll} nestedScrollEnabled
+                keyboardShouldPersistTaps="handled" className="flex-1"
                 contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }}
-                refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} />}>
+                refreshControl={<RefreshControl refreshing={refreshing === filter} onRefresh={onRefresh} />}>
                 <View className="pt-2" style={{ marginHorizontal: 16, gap: 10 }}>
                   {lists.map((g) => (
                     <ListCard
@@ -221,8 +237,26 @@ export default function TasksScreen() {
                     />
                   ))}
                 </View>
-              </ScrollView>
+              </EdgeScrollView>
             );
+            const directory = <>
+              <TaskSearch toolbar={listControls.toolbar} active={directoryActive} value={listSearch}
+                accessibilityLabel={tr('搜索所有清单中的任务')} onChangeText={text => {
+                  resultsScroll.current?.scrollTo({ y: 0, animated: false });
+                  setListSearch(text);
+                }} />
+              {searchingLists ? (
+                <EdgeScrollView key="search" edgeColor={isDark ? '#111827' : '#F9FAFB'} ref={resultsScroll} nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
+                  contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: fabPosition.bottom + 64 }}>
+                  {results.length ? (
+                    <ListTaskSections rows={results} today={today} controls={listControls} searching
+                      memoryKey="all-lists" sources={sourceLists} />
+                  ) : <EmptyState icon="search-outline" text={tr('没有匹配的任务')} />}
+                </EdgeScrollView>
+              ) : cards}
+              {listControls.overlay}
+            </>;
             return (
               <View key={filter} style={{ width }}
                 accessibilityElementsHidden={activeFilter !== filter}
@@ -231,130 +265,72 @@ export default function TasksScreen() {
                 <ListSlide active={!!group} enabled={!!group && listVisible && !detailBlocked && !settingsOpen}
                   onBack={closeList} directory={directory}
                   detail={group ? <TaskListDetail key={group.id} group={group} active={listVisible && !settingsOpen}
-                    onBack={closeList} onBlockChange={setDetailBlocked} /> : null} />
+                    onBack={closeList} onBlockChange={updateDetail} /> : null} />
               </View>
             );
           }
-          const currentTasks = filter === 'today' ? [] : matching(filter === 'done' ? doneTasks : trashTasks);
-          const empty = filter === 'today'
-            ? !sections.overdue.length && !sections.today.length && !sections.future.length
-            : currentTasks.length === 0;
-          const renderTask = (t: Task) => (
-            <TaskCard
-              key={t.id}
-              task={t}
-              today={today}
-              metadataRowHeight={metadataRowHeight}
-              boundaryId={filterTaskBoundary(filter, t.id)}
-              onToggleComplete={filter === 'today' ? complete : handleToggleComplete}
-              completing={filter === 'today' && t.completed}
-              onPress={(id) =>
-                router.push({
-                  pathname: '/filter/[filter]/[taskId]',
-                  params: { filter, taskId: id },
-                })
-              }
-              onDelete={filter === 'trash' ? handleDeleteTask : undefined}
-              showDeleteButton={filter === 'trash'}
-              allowFocus={filter === 'today'}
-              onAction={async (action, task) => {
-                if (action === 'focus') return openTaskFocus(task.id);
-                if (action === 'rename') return openTaskInput({ kind: 'renameTask', task });
-                if (action === 'permanent') return handleDeleteTask(task.id);
-                if (action === 'trash' || action === 'restore') {
-                  const changed = await setTasksTrashed([task.id], action === 'trash');
-                  if (!changed.length) showDialog(tr("操作失败"), tr("请稍后重试"));
-                }
-              }}
-            />
+          if (filter === 'trash') {
+            return (
+              <View key={filter} style={{ width }}
+                accessibilityElementsHidden={activeFilter !== filter}
+                pointerEvents={activeFilter === filter ? 'auto' : 'none'}
+                importantForAccessibility={activeFilter === filter ? 'auto' : 'no-hide-descendants'}>
+                <TrashSection active={activeFilter === filter && path === '/tasks' && !settingsOpen}
+                  deleted={deleted} lists={sourceLists} bottom={fabPosition.bottom} onSwipeBackChange={updateTrashBack}
+                  refreshing={refreshing === filter} onRefresh={onRefresh} />
+              </View>
+            );
+          }
+          const empty = Object.values(sections).every(rows => !rows.length);
+          const color = isDark ? '#90B5FF' : '#2765DB';
+          const muted = isDark ? '#B6C1CF' : '#526175';
+          const renderTask = (task: Task) => (
+            <TaskCard key={task.id} task={task} today={today} metadataRowHeight={metadataRowHeight}
+              boundaryId={choosing ? undefined : filterTaskBoundary('today', task.id)}
+              completing={leaving.has(task.id) && task.completed}
+              list={sourceLists.get(listIdFor(task))} {...controls.card(task)} />
           );
           return (
-            <View
-              key={filter}
-              style={{ width }}
+            <View key={filter} style={{ width }}
               accessibilityElementsHidden={activeFilter !== filter}
               pointerEvents={activeFilter === filter ? 'auto' : 'none'}
-              importantForAccessibility={activeFilter === filter ? 'auto' : 'no-hide-descendants'}
-            >
-              {/* Search bar */}
-              <View style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 3 }}>
-                <View
-                  className="flex-row items-center rounded-2xl px-3 py-2.5"
-                  style={{
-                    backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-                    borderWidth: 1,
-                    borderColor: isDark ? '#374151' : '#DDE3EA',
-                    shadowColor: '#000',
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: isDark ? 0.3 : 0.08,
-                    shadowRadius: 8,
-                    elevation: 3,
-                  }}
-                >
-                  <Ionicons
-                    name="search-outline"
-                    size={18}
-                    color={isDark ? '#6B7280' : '#9CA3AF'}
-                  />
-                  <TextInput
-                    className="flex-1 ml-2 text-sm"
-                    style={{ color: isDark ? '#E5E7EB' : '#1F2937' }}
-                    placeholder={tr("搜索任务…")}
-                    placeholderTextColor={isDark ? '#4B5563' : '#9CA3AF'}
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    returnKeyType="search"
-                  />
-                  {searchQuery.length > 0 && (
-                    <Pressable onPress={() => setSearchQuery('')}>
-                      <Ionicons name="close-circle" size={18} color="#9CA3AF" />
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-
-              <ScrollView
-                {...(filter === 'today' ? todayScroll : filter === 'done' ? doneScroll : trashScroll)}
-                className="flex-1"
-                nestedScrollEnabled
+              importantForAccessibility={activeFilter === filter ? 'auto' : 'no-hide-descendants'}>
+              <TaskSearch toolbar={controls.toolbar} active={todayActive} accessibilityLabel={tr('搜索今日任务')}
+                value={searchQuery} onChangeText={setSearchQuery} />
+              <EdgeScrollView edgeColor={isDark ? '#111827' : '#F9FAFB'} {...todayScroll} className="flex-1" nestedScrollEnabled
                 contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }}
-                refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} />}
-                keyboardShouldPersistTaps="handled"
-              >
-                {empty ? (
-                  <EmptyState
-                    icon={filter === 'today' ? 'sunny-outline' : filter === 'done' ? 'checkmark-done-outline' : 'trash-outline'}
-                    text={query ? tr("没有匹配的任务") : filter === 'today' ? tr("今天没有待办任务")
-                      : filter === 'done' ? tr("还没有已完成的任务") : tr("回收站为空")}
-                  />
-                ) : filter === 'today' ? (
-                  <TodayAgenda sections={sections} searching={!!query} scroll={todayScroll.ref} release={release}
-                    revealId={revealId} onRevealed={() => setRevealId(undefined)} renderTask={renderTask} />
-                ) : (
-                  <View className="gap-2 pt-2" style={{ paddingHorizontal: 16 }}>
-                    {currentTasks.map(renderTask)}
+                refreshControl={<RefreshControl refreshing={refreshing === filter} onRefresh={onRefresh} />}
+                keyboardShouldPersistTaps="handled">
+                {!query && counts.total > 0 && (
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr('今日进度')}
+                    accessibilityValue={{ min: 0, now: counts.done, max: counts.total }}
+                    disabled={choosing} onPress={e => controls.open(counts, e.currentTarget)}
+                    style={{ minHeight: 42, marginHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ color: muted, fontSize: 13 }}>{tr('今日进度')}</Text>
+                    <Ionicons name="information-circle-outline" size={15} color={muted} />
+                    <View style={{ height: 6, borderRadius: 3, flex: 1, marginHorizontal: 5, backgroundColor: isDark ? '#364763' : '#E1E8F3' }}>
+                      <View style={{ height: 6, borderRadius: 3, width: `${100 * counts.done / counts.total}%`,
+                        backgroundColor: todayCount ? '#347CF4' : '#129A72' }} />
+                    </View>
+                    <Text style={{ color: muted }}><Text style={{ fontWeight: '600', color }}>{counts.done}</Text> / {counts.total}</Text>
+                  </Pressable>
+                )}
+                {!query && !todayCount && counts.total > 0 && !leaving.size && (
+                  <View className="flex-row justify-center items-center py-4 gap-2">
+                    <Ionicons name="checkmark-circle-outline" size={20} color="#10966B" />
+                    <Text style={{ color: isDark ? '#62D7B0' : '#128365' }}>{tr('今天的任务都完成了')}</Text>
                   </View>
                 )}
-              </ScrollView>
-              {filter === 'trash' && trashTasks.length > 0 && (
-                <View
-                  className="absolute left-0 right-0 items-center"
-                  pointerEvents="box-none"
-                  style={{ bottom: fabPosition.bottom }}
-                >
-                  <Pressable
-                    onPress={handleEmptyTrash}
-                    className={`flex-row items-center px-5 py-2.5 rounded-full border ${isDark ? 'bg-red-950 border-red-900 active:bg-red-900' : 'bg-red-50 border-red-100 active:bg-red-100'}`}
-                  >
-                    <Ionicons name="trash-outline" size={16} color="#EF4444" />
-                    <Text className="text-red-500 font-medium text-sm ml-1.5">{tr("清空回收站")}</Text>
-                  </Pressable>
-                </View>
-              )}
+                {empty ? (query ? <EmptyState icon="search-outline" text={tr('没有匹配的任务')} /> : null) :
+                  <TodayAgenda sections={sections} searching={!!query} scroll={todayScroll.ref} release={release}
+                    selected={controls.selected} onSelectGroup={controls.pick}
+                    revealId={revealId} onRevealed={() => setRevealId(undefined)} renderTask={renderTask} />}
+              </EdgeScrollView>
             </View>
           );
         })}
       </SectionPager>
+      {controls.overlay}
 
       <Animated.View
         ref={addButton}
@@ -390,6 +366,7 @@ export default function TasksScreen() {
         </Transition.Boundary>
       </Animated.View>
     </View>
+    </GestureDetector>
   );
 }
 

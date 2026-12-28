@@ -60,6 +60,7 @@ export default function WorkspaceLayout() {
   return (
     <WorkspaceStack initialRouteName="(tabs)" screenOptions={{ contentComponent: ExpandScene }}>
       <WorkspaceStack.Screen name="(tabs)" />
+      <WorkspaceStack.Screen name="trash" />
       <WorkspaceStack.Screen name="habit/[habitId]" options={habitZoom} />
       <WorkspaceStack.Screen name="profile-edit" options={profileZoom} />
       <WorkspaceStack.Screen name="settings/index" options={({ route }) =>

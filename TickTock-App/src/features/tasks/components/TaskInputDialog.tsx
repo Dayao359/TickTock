@@ -1,7 +1,8 @@
 import { useTranslation } from '@/shared/i18n';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
 import { MotionModal as Modal } from '@/shared/components/ui/MotionWindow';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -23,6 +24,7 @@ import { useUIStore } from '@/state/ui/useUIStore';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { defaultListId, groupIdFor, taskLists } from '../taskViews';
 import { assertScheduleSupported } from '../api/workCalendar';
+import { TaskOverlayOpen } from './taskBack';
 
 export type TaskInput =
   | { kind: 'createList'; title?: string }
@@ -42,7 +44,7 @@ type NameEdit = {
   kind: 'renameValue'; heading: string; nameLabel: string; value: string;
   maxLength: number; save: (name: string) => Promise<void>;
 };
-type OpenTaskInput = (action: TaskInput, source?: View | null) => void;
+type OpenTaskInput = (action: TaskInput, source?: Pick<View, 'measureInWindow'> | null) => void;
 const TaskInputContext = createContext<OpenTaskInput | null>(null);
 
 export function useOpenTaskInput() {
@@ -51,7 +53,7 @@ export function useOpenTaskInput() {
   return open;
 }
 
-export function TaskInputHost({ children }: { children: ReactNode }) {
+export function TaskInputHost({ children, overlayOpen = false }: { children: ReactNode; overlayOpen?: boolean }) {
   const [dialog, setDialog] = useState<{ action: TaskInput; origin?: Origin } | null>(null);
   const [prepared, setPrepared] = useState(false);
   const openedList = useRef(false);
@@ -77,7 +79,7 @@ export function TaskInputHost({ children }: { children: ReactNode }) {
   const inline = Platform.OS === 'android';
   return <TaskInputContext.Provider value={open}>
     <View style={{ flex: 1 }} importantForAccessibility={inline && dialog ? 'no-hide-descendants' : 'auto'}>
-      {children}
+      <TaskOverlayOpen.Provider value={overlayOpen || !!dialog}>{children}</TaskOverlayOpen.Provider>
     </View>
     {form && <TaskInputDialog key={form.action.kind} {...form} visible={!!dialog} inline={inline} onClose={close} />}
   </TaskInputContext.Provider>;
@@ -165,6 +167,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
     ] };
   });
   const dark = useUIStore(s => s.isDark);
+  const paper = dark ? '#1B2028' : '#FFFFFF';
   const ink = dark ? '#F3F4F6' : '#18212F';
   const muted = dark ? '#B6C1CF' : '#526175';
   const field = dark ? '#11161D' : '#F5F7FA';
@@ -312,9 +315,10 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
         <Animated.View ref={card} collapsable={false} onLayout={inline ? () => { laidOut.current = true; startOpening(); } : undefined}
           renderToHardwareTextureAndroid={visible && animating}
           style={[{ width: '100%', maxWidth: dialogMaxWidth, maxHeight: '100%', borderRadius: 24,
-          backgroundColor: dark ? '#1B2028' : '#FFFFFF',
+          backgroundColor: paper,
           elevation: 12, shadowColor: '#000', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 7 } }, motion]}>
-          <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ padding: dialogPadding }}>
+          <EdgeScrollView edgeColor={paper} edgeRadius={24} showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ padding: dialogPadding }}>
             {batch?.header(busy)}
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
             {isTask && <View style={{ width: 32, height: 32, borderRadius: 10, marginRight: 8, backgroundColor: dark ? '#253656' : '#E8F0FF', alignItems: 'center', justifyContent: 'center' }}>
@@ -355,7 +359,7 @@ export default function TaskInputDialog({ action, origin, inline = false, visibl
             <ActionRow style={{ marginTop: 14 }}
               secondary={{ label: isTask ? tr('完整编辑') : tr('取消'), disabled: busy, onPress: isTask ? openDetails : () => close() }}
               primary={{ label: isTask ? tr('创建任务') : renaming ? tr('保存') : tr('创建'), disabled: !canSave, onPress: () => void save() }} />
-          </ScrollView>
+          </EdgeScrollView>
         </Animated.View>
         </View>
       </KeyboardAvoidingView>

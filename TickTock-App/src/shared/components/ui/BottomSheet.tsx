@@ -1,5 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { View, Pressable, ScrollView, KeyboardAvoidingView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Pressable, KeyboardAvoidingView, StyleSheet, useWindowDimensions } from 'react-native';
+import EdgeScrollView from './EdgeScrollView';
 import { floatingMotion } from './floatingMotion';
 import Animated, {
   useSharedValue,
@@ -109,9 +110,9 @@ export default function BottomSheet({
               paddingTop: 12, paddingBottom: 16, elevation: 12 }, sheetStyle]}
           >
             {scrollable ? (
-              <ScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+              <EdgeScrollView edgeColor={isDark ? '#1F2937' : '#FFFFFF'} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
                 {children}
-              </ScrollView>
+              </EdgeScrollView>
             ) : children}
             {footer}
           </Animated.View>

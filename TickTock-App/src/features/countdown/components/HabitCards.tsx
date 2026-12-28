@@ -1,5 +1,6 @@
 import { t as tr, useTranslation } from '@/shared/i18n';
 import { showDialog } from '@/shared/components/ui/AppDialog';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useScrollMemory } from '@/shared/lib/workspaceResume';
 import { localProfileId } from '@/features/local/context';
 import { onWorkspaceRefresh } from '@/state/workspace/live';
@@ -17,7 +18,6 @@ import {
   Keyboard,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -502,7 +502,9 @@ export function HabitEditorScreen() {
   );
 }
 
-export default function HabitCards({ creating, closeCreate }: { creating?: TimerOrigin; closeCreate: () => void }) {
+export default function HabitCards({ creating, closeCreate, edgeColor }: {
+  creating?: TimerOrigin; closeCreate: () => void; edgeColor: string;
+}) {
   const tr = useTranslation();
   const memory = useScrollMemory('habits');
   const c = useColors();
@@ -646,7 +648,7 @@ export default function HabitCards({ creating, closeCreate }: { creating?: Timer
   }
   return (
     <View style={s.fill}>
-      <ScrollView {...memory}
+      <EdgeScrollView edgeColor={edgeColor} {...memory} showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           padding: 16,
           paddingBottom: taskAddButtonPosition(inset.bottom).bottom + 64,
@@ -729,7 +731,7 @@ export default function HabitCards({ creating, closeCreate }: { creating?: Timer
             </Transition.Boundary>
           </ActionCard>
         ))}
-      </ScrollView>
+      </EdgeScrollView>
       {creating && <HabitForm quick source={creating} close={closeCreate} onCreated={() => void load()} />}
     </View>
   );

@@ -1,55 +1,64 @@
 import { useTranslation } from '@/shared/i18n';
-import { memo, useRef } from 'react';
-import { Platform, View, Text, Pressable, StyleSheet } from 'react-native';
-import Animated from 'react-native-reanimated';
-import { GlassActions, useCardWiggle, type GlassActionsHandle, type GlassItem } from '@/shared/components/ui/ActionCard';
+import { memo, useEffect, useRef, useState } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import Transition from 'react-native-screen-transitions';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { Task } from '@/shared/types';
+import type { Task, TaskGroup } from '@/shared/types';
 import { getTodayStr } from '@/shared/lib/taskUtils';
+import { reminderClock, reminderDay } from '@/shared/lib/taskSchedule';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { taskCardSurface } from '../taskLayout';
+import { completedDay } from '../taskViews';
 import { CompletingCheck, CompletingTitle } from './AgendaCompletion';
 
-// Use the same responder system as the checkbox and delete button inside the card.
+// Use the same responder system as the checkbox inside the card.
 const TaskCardBoundary = Transition.createBoundaryComponent(Pressable);
-const metadataGap = 5.25;
-
-export type TaskAction = 'focus' | 'rename' | 'trash' | 'batch' | 'restore' | 'permanent';
-const activeActions: GlassItem<TaskAction>[] = [
-  { id: 'rename', title: '重命名', icon: 'pencil' },
-  { id: 'trash', title: '删除', icon: 'trash', destructive: true },
-];
-const listActions: GlassItem<TaskAction>[] = [
-  ...activeActions, { id: 'batch', title: '批量删除', icon: 'list' },
-];
-const todayActions: GlassItem<TaskAction>[] = [
-  { id: 'focus', title: '进入专注', icon: 'clock' }, ...activeActions,
-];
-const trashActions: GlassItem<TaskAction>[] = [
-  { id: 'restore', title: '恢复', icon: 'undo' },
-  { id: 'permanent', title: '永久删除', icon: 'trash', destructive: true },
-];
+const metadataGap = 3;
 
 const PRIORITY_CONFIG: Record<string, { bg: string; text: string; label: string }> = {
   high: { bg: 'bg-red-50', text: 'text-red-600', label: '高' },
   medium: { bg: 'bg-yellow-50', text: 'text-yellow-600', label: '中' },
-  low: { bg: 'bg-blue-50', text: 'text-blue-600', label: '低' },
 };
+
+function Reminder({ task, muted, red, blue }: { task: Task; muted: string; red: string; blue: string }) {
+  const time = Date.parse(task.reminder);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(time) || time <= Date.now()) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wake = () => {
+      const remaining = time - Date.now();
+      if (remaining <= 0) refresh(n => n + 1);
+      else timer = setTimeout(wake, Math.min(remaining + 50, 2_147_483_647));
+    };
+    wake();
+    return () => clearTimeout(timer);
+  }, [time]);
+  if (!Number.isFinite(time)) return null;
+  let label: string;
+  try {
+    const day = reminderDay(task.reminder, task.scheduleZone);
+    label = (day === task.date ? '' : day.slice(5) + ' ') + reminderClock(task.reminder, task.scheduleZone);
+  } catch {
+    return <Ionicons name="notifications-outline" size={14} color={muted} />;
+  }
+  const color = time <= Date.now() ? red : blue;
+  return <View style={styles.pair}>
+    <Ionicons name="notifications-outline" size={13} color={color} />
+    <Text style={[styles.caption, { color }]}>{label}</Text>
+  </View>;
+}
 
 interface TaskCardProps {
   task: Task;
   onToggleComplete: (id: string) => void;
-  onPress: (id: string) => void;
+  onPress: (id: string, source: View | null) => void;
+  onLongPress?: (task: Task) => void;
+  list?: TaskGroup;
   selected?: boolean;
-  flat?: boolean;
   boundaryId?: string;
   metadataRowHeight?: number;
   today?: string;
-  onDelete?: (id: string) => void;
-  showDeleteButton?: boolean;
-  onAction?: (action: TaskAction, task: Task) => void;
-  allowBatch?: boolean;
-  allowFocus?: boolean;
   completing?: boolean;
 }
 
@@ -57,75 +66,73 @@ export default memo(function TaskCard({
   task,
   onToggleComplete,
   onPress,
-  onDelete,
-  showDeleteButton,
+  onLongPress,
+  list,
   selected,
-  flat = false,
   boundaryId,
   metadataRowHeight,
   today = getTodayStr(),
-  onAction,
-  allowBatch,
-  allowFocus,
   completing = false,
 }: TaskCardProps) {
   const tr = useTranslation();
   const Card = boundaryId ? TaskCardBoundary : Pressable;
   const choosing = selected !== undefined;
   const checked = selected ?? task.completed;
+  const restoring = task.deleted && !choosing;
+  const isDark = useUIStore((s) => s.isDark);
+  const muted = isDark ? '#AAB7CA' : '#667388';
+  const red = isDark ? '#FF929D' : '#CB424A';
+  const blue = isDark ? '#8FB6FF' : '#2765DB';
+  const completed = task.completed && !completing;
+  const completedDate = completed ? completedDay(task) : '';
+  const completedTime = completedDate && task.completedAt ? reminderClock(task.completedAt) : '';
+  const early = completedDate && task.date && completedDate < task.date;
   const checkbox = (
     <Ionicons
-      name={checked ? 'checkbox' : 'square-outline'}
-      size={22}
+      name={restoring ? 'arrow-undo-outline' : choosing ? (checked ? 'checkbox' : 'square-outline') : checked ? 'checkmark-circle' : 'ellipse-outline'}
+      size={restoring ? 20 : 23}
       style={metadataRowHeight === undefined ? undefined : styles.checkboxIcon}
-      color={checked ? (choosing ? '#3B82F6' : '#22C55E') : '#9CA3AF'}
+      color={restoring ? blue : checked ? (choosing ? '#3B82F6' : '#16A37E') : '#9CA3AF'}
     />
   );
   const isOverdue =
-    task.date && !task.completed && task.date < today;
-  const dateDisplay = task.date ? task.date.slice(5) : null; // MM-DD
-  const centerTitle = metadataRowHeight !== undefined && !dateDisplay;
-  const priority = PRIORITY_CONFIG[task.priority];
+    task.date && !completed && task.date < today;
+  const daysLate = isOverdue && (Date.parse(today) - Date.parse(task.date)) / 86_400_000;
+  const dateDisplay = completedTime
+    ? (completedDate !== today ? completedDate.slice(5) + ' ' : '') + tr('{0} 完成', completedTime)
+    : daysLate ? tr('逾期 {0} 天', daysLate)
+    : task.date === today ? (list ? '' : tr('今天')) : task.date.slice(5);
+  const centerTitle = metadataRowHeight !== undefined && !dateDisplay && !task.reminder && !list && task.repeat === 'none';
+  const priority = !completed && PRIORITY_CONFIG[task.priority];
   const priorityBadge = priority && (
     <View className={`px-1.5 py-0.5 rounded ${priority.bg}`}>
       <Text className={`text-[10px] font-medium ${priority.text}`}>{tr(priority.label)}</Text>
     </View>
   );
-  const isDark = useUIStore((s) => s.isDark);
-  const menu = useRef<GlassActionsHandle>(null);
   const anchor = useRef<View>(null);
-  const { feedback, wiggle } = useCardWiggle();
-  const hasMenu = !!onAction && !choosing;
-  const openMenu = (x: number, y: number) => {
-    wiggle();
-    menu.current?.open(x, y);
-  };
+  const canSelect = !!onLongPress && !choosing;
+  // Pressability rechecks this handler on release. Keep it while selecting so
+  // lifting the finger cannot undo the selection or trigger a quick restore.
+  const hold = canSelect || choosing ? () => { if (canSelect) onLongPress(task); } : undefined;
 
   return (
-    <Animated.View ref={anchor} collapsable={false} style={feedback}
-      onTouchMove={Platform.OS === 'ios' && hasMenu ? ({ nativeEvent: e }) => menu.current?.track?.('move', e.pageX, e.pageY) : undefined}
-      onTouchEnd={Platform.OS === 'ios' && hasMenu ? ({ nativeEvent: e }) => menu.current?.track?.('end', e.pageX, e.pageY) : undefined}
-      onTouchCancel={Platform.OS === 'ios' && hasMenu ? () => menu.current?.track?.('cancel', 0, 0) : undefined}>
+    <View ref={anchor} collapsable={false}>
       <Card
         id={boundaryId ?? task.id}
         accessibilityRole="button"
         accessibilityLabel={task.title}
-        onPress={() => onPress(task.id)}
+        onPress={() => onPress(task.id, anchor.current)}
         delayLongPress={450}
-        onLongPress={hasMenu ? ({ nativeEvent }) => openMenu(nativeEvent.pageX, nativeEvent.pageY) : undefined}
-        accessibilityActions={hasMenu ? [{ name: 'longpress', label: tr("卡片操作") }] : undefined}
+        onLongPress={hold}
+        accessibilityActions={canSelect ? [{ name: 'longpress', label: tr('批量操作') }] : undefined}
         onAccessibilityAction={({ nativeEvent }) => {
-          if (hasMenu && nativeEvent.actionName === 'longpress')
-            anchor.current?.measureInWindow((x, y, w, h) => openMenu(x + w / 2, y + h / 2));
+          if (canSelect && nativeEvent.actionName === 'longpress') onLongPress(task);
         }}
         style={[
           styles.card,
-          !flat && styles.raised,
           {
-            backgroundColor: task.completed && !completing
-              ? isDark
-                ? '#1a1f2e'
-                : '#F9FAFB'
+            backgroundColor: selected
+              ? isDark ? '#203250' : '#F2F7FF'
               : isDark
                 ? '#1F2937'
                 : '#FFFFFF',
@@ -136,15 +143,17 @@ export default memo(function TaskCard({
       >
         {/* Checkbox */}
         <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked }}
-          accessibilityLabel={`${choosing ? tr("选择") : tr("标记完成")} ${task.title}`}
+          accessibilityRole={restoring ? 'button' : 'checkbox'}
+          delayLongPress={450}
+          onLongPress={task.deleted ? hold : undefined}
+          accessibilityState={restoring ? undefined : { checked }}
+          accessibilityLabel={`${restoring ? tr('恢复') : choosing ? tr("选择") : task.completed ? tr('取消完成') : tr("标记完成")} ${task.title}`}
           onPress={(event) => {
             event.stopPropagation();
             onToggleComplete(task.id);
           }}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          className={metadataRowHeight === undefined ? 'mt-0.5' : 'self-center'}
+          className="self-center"
         >
           {completing ? <CompletingCheck>{checkbox}</CompletingCheck> : checkbox}
         </Pressable>
@@ -157,7 +166,7 @@ export default memo(function TaskCard({
           {completing ? <CompletingTitle title={task.title} dark={isDark} /> : (
             <Text
               className={`shrink text-base font-medium ${task.completed ? 'line-through' : ''}`}
-              style={{ color: task.completed ? '#9CA3AF' : isDark ? '#E5E7EB' : '#1F2937' }}
+              style={{ color: completed ? muted : isDark ? '#E5E7EB' : '#1F2937', fontSize: 15 }}
               numberOfLines={1}
             >
               {task.title}
@@ -166,70 +175,42 @@ export default memo(function TaskCard({
 
           {centerTitle ? priorityBadge : (
             <View
-              className="flex-row items-center gap-2"
-              style={[styles.metadata, metadataRowHeight === undefined ? { flexWrap: 'wrap' } : { minHeight: metadataRowHeight }]}
+              style={[styles.metadata, { minHeight: metadataRowHeight }]}
             >
-              {dateDisplay && (
-                <View className="flex-row items-center">
-                  <Ionicons
-                    name="calendar-outline"
-                    size={12}
-                    color={isOverdue ? '#EF4444' : '#9CA3AF'}
-                  />
-                  <Text className={`text-xs ml-0.5 ${isOverdue ? 'text-red-500' : 'text-gray-500'}`}>
-                    {dateDisplay}
-                  </Text>
-                </View>
+              {!!dateDisplay && (
+                <Text style={[styles.caption, { color: isOverdue ? red : muted }]}>{dateDisplay}</Text>
               )}
+              {!!task.reminder && !completed && <Reminder task={task} muted={muted} red={red} blue={blue} />}
+              {!!early && <Text style={[styles.caption, { color: isDark ? '#62D7B0' : '#128365' }]}>{tr('提前完成')}</Text>}
+              {list && <View style={[styles.pair, styles.source]}>
+                <View style={[styles.dot, { backgroundColor: list.color || '#3B82F6' }]} />
+                <Text numberOfLines={1} style={[styles.caption, { flexShrink: 1, color: muted }]}>{list.label}</Text>
+              </View>}
               {priorityBadge}
               {task.repeat !== 'none' && <Ionicons name="repeat-outline" size={15}
                 accessibilityLabel={tr("重复频率")} color={isDark ? '#9CA3AF' : '#64748B'} />}
-              {!!task.reminder && <Ionicons name="notifications-outline" size={14}
-                accessibilityLabel={tr("任务提醒")} color={isDark ? '#9CA3AF' : '#64748B'} />}
             </View>
           )}
         </View>
 
-        {/* Delete button (trash view) */}
-        {showDeleteButton && onDelete && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tr("永久删除 {0}", task.title)}
-            onPress={(event) => {
-              event.stopPropagation();
-              onDelete(task.id);
-            }}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            className="self-center p-2"
-          >
-            <Ionicons name="trash-outline" size={18} color="#EF4444" />
-          </Pressable>
-        )}
       </Card>
-      {hasMenu && (
-        <GlassActions ref={menu} dark={isDark}
-          items={(task.deleted ? trashActions : allowBatch ? listActions : allowFocus && !task.completed ? todayActions : activeActions).map(item => ({ ...item, title: tr(item.title) }))}
-          onAction={(action) => onAction(action, task)} />
-      )}
-    </Animated.View>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
   checkboxIcon: { includeFontPadding: false },
-  metadata: { marginTop: metadataGap },
+  metadata: { marginTop: metadataGap, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
+  pair: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  source: { maxWidth: '40%' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  caption: { fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'] },
   card: {
-    borderRadius: 14,
-    padding: 10.5,
-    gap: 10.5,
+    ...taskCardSurface,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    gap: 11,
     flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  raised: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    alignItems: 'center',
   },
 });

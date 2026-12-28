@@ -22,6 +22,7 @@ function TimeColumn({ label, values, value, select, rowHeight }: Column & { rowH
   return <View style={{ flex: 1, minWidth: 0 }}>
     <Text style={{ color: ink, textAlign: 'center', paddingVertical: 4, fontWeight: '600' }}>{label}</Text>
     <FlatList key={values.length} data={values} extraData={value} nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled" initialNumToRender={values.length <= 60 ? values.length : 8} windowSize={5}
       initialScrollIndex={initialIndex}
       getItemLayout={(_, index) => ({ length: rowHeight, offset: index * rowHeight, index })}

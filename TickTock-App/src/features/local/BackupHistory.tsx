@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { z } from 'zod';
 import type { DropdownOption } from '@/features/settings/components/SettingsDropdown';
 import { apiClient } from '@/shared/api/client';
@@ -85,6 +86,7 @@ function BackupHistory({ id, epoch, history, close }: {
   const ink = dark ? '#F3F4F6' : '#1F2937';
   const muted = dark ? '#B6C1D0' : '#475569';
   const danger = dark ? '#FCA5A5' : '#B91C1C';
+  const panel = dark ? '#1F2937' : '#FFFFFF';
   const surface = dark ? '#29374A' : '#F2F5FA';
   const labels = { daily: tr('每日自动备份'), manual: tr('手动备份'), before_restore: tr('恢复前安全备份') };
   const time = (item: Version) => new Date(item.createdAt).toLocaleString(appLocale());
@@ -141,12 +143,12 @@ function BackupHistory({ id, epoch, history, close }: {
   return <MotionModal transparent visible animationType="fade" onRequestClose={back}>
     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0007', padding: 20 }}>
       <View accessibilityViewIsModal style={{ maxHeight: '88%', width: '100%', maxWidth: 440, padding: 20,
-        borderRadius: 20, backgroundColor: dark ? '#1F2937' : '#FFF' }}>
+        borderRadius: 20, backgroundColor: panel }}>
         <Text accessibilityRole="header" style={{ color: ink, fontSize: 20, fontWeight: '700' }}>
           {target ? tr('确认恢复') : tr('备份历史')}
         </Text>
         <Text style={{ marginVertical: 8, color: muted }}>{account}</Text>
-        <ScrollView key={target ? 'confirm' : 'history'} contentContainerStyle={{ gap: 10 }}>
+        <EdgeScrollView key={target ? 'confirm' : 'history'} edgeColor={panel} contentContainerStyle={{ gap: 10 }}>
           {target ? <>
             {summary(target)}
             <Text style={{ color: danger, lineHeight: 22 }}>
@@ -165,7 +167,7 @@ function BackupHistory({ id, epoch, history, close }: {
               {button(tr('恢复此版本'), () => { setMessage(''); setTarget(item); })}
             </View>)}
           </>}
-        </ScrollView>
+        </EdgeScrollView>
         {(busy || !!message) && <Text accessibilityLiveRegion="polite" style={{ color: ink, marginTop: 8 }}>
           {busy ? tr('处理中…') : message}
         </Text>}

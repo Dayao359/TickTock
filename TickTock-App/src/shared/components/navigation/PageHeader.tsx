@@ -57,12 +57,13 @@ export default function PageHeader({ routes, index, offsets, rightAction, detail
   const insets = useSafeAreaInsets();
   const setIsSettingsOpen = useUIStore((s) => s.setIsSettingsOpen);
   const isDark = useUIStore((s) => s.isDark);
+  const sideWidth = routes[index].name === 'tasks' ? 56 : 40;
   return (
     <View
       className="px-4 pb-2 flex-row items-center"
       style={{ paddingTop: insets.top + 4, backgroundColor: isDark ? '#111827' : '#F9FAFB' }}
     >
-      <View className="w-10 items-start">
+      <View style={{ width: sideWidth, alignItems: 'flex-start' }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={detail ? tr('返回') : tr("打开侧边栏")}
@@ -88,7 +89,7 @@ export default function PageHeader({ routes, index, offsets, rightAction, detail
           <MovingTitle key={r.key} name={r.name} index={i} offsets={offsets} />
         ))}
       </View>
-      <View className="w-10 items-end">{rightAction}</View>
+      <View style={{ width: sideWidth, alignItems: 'flex-end' }}>{rightAction}</View>
     </View>
   );
 }

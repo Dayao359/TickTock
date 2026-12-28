@@ -27,10 +27,11 @@ interface FilterPillProps {
   tabs: Tab[];
   activeId: string;
   swipePosition?: SharedValue<number>;
+  swipeEnabled?: boolean;
   onChange: (id: string) => void;
 }
 
-export default function FilterPill({ tabs, activeId, onChange, swipePosition }: FilterPillProps) {
+export default function FilterPill({ tabs, activeId, onChange, swipePosition, swipeEnabled = true }: FilterPillProps) {
   const isDark = useUIStore((s) => s.isDark);
   const [width, setWidth] = useState(0);
   const index = Math.max(
@@ -46,7 +47,7 @@ export default function FilterPill({ tabs, activeId, onChange, swipePosition }: 
   const last = tabs.length - 1;
   const select = (next: number) => onChange(tabs[next].id);
   const drag = Gesture.Pan()
-    .enabled(slot > 0 && last > 0)
+    .enabled(swipeEnabled && slot > 0 && last > 0)
     .activeOffsetX([-6, 6])
     .failOffsetY([-12, 12])
     .maxPointers(1)

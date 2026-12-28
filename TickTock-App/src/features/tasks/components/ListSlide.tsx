@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import Animated, {
   Easing, cancelAnimation, clamp, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming,
@@ -7,6 +7,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { ListBackGesture } from '@/shared/components/ui/ListBackGesture';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { useTaskBack } from './taskBack';
 
 const supportsFilterBlur = Platform.OS === 'android' && Platform.Version >= 31;
 const clearAt = 0.9;
@@ -42,14 +43,10 @@ export default function ListSlide({ directory, detail, active, enabled, onBack }
     return () => cancelAnimation(progress);
   }, [active, finishExit, progress, reduced]);
 
-  useEffect(() => {
-    if (!active || !enabled) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
-    return () => back.remove();
-  }, [active, enabled, onBack]);
+  const backEnabled = useTaskBack(active && enabled, onBack);
 
   const track = (fraction: number) => {
-    if (!reduced && active && enabled) progress.value = 1 - Math.max(0, Math.min(1, fraction));
+    if (!reduced && backEnabled) progress.value = 1 - Math.max(0, Math.min(1, fraction));
   };
   const restore = () => {
     if (active) progress.value = withSpring(1, { damping: 32, stiffness: 340, overshootClamping: true });
@@ -90,7 +87,8 @@ export default function ListSlide({ directory, detail, active, enabled, onBack }
         {active ? detail : lastDetail.current}
       </Animated.View>
     )}
-    <ListBackGesture enabled={active && enabled} onProgress={track} onCancel={restore} onCommit={onBack} />
+    <ListBackGesture enabled={backEnabled} onProgress={track} onCancel={restore}
+      onCommit={() => { if (backEnabled) onBack(); }} />
   </View>;
 }
 

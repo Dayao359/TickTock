@@ -1,5 +1,6 @@
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useState } from 'react';
-import { Text, ScrollView, Pressable, Linking } from 'react-native';
+import { Text, Pressable, Linking } from 'react-native';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { useLanguage } from '@/shared/i18n';
 import { SUPPORT_EMAIL } from '@/shared/config';
@@ -19,7 +20,7 @@ const policy = {
     ],
     [
       '保存、删除与联系',
-      '本地数据保留在 App 存储中。卸载前可先导出备份；已导出的文件需在其保存位置管理。退出账号后云端记录仍会保留。你可以在工作区管理任务、清空回收站。如需查阅、更正或删除账号资料，请联系你使用的同步服务的运营者。',
+      '本地数据保留在 App 存储中。卸载前可先导出备份。已导出的文件需在其保存位置管理。退出账号后云端记录仍会保留。你可以在工作区管理任务，或在回收站选中任务后确认永久删除。如需查阅、更正或删除账号资料，请联系你使用的同步服务的运营者。',
     ],
   ],
   en: [
@@ -37,7 +38,7 @@ const policy = {
     ],
     [
       'Retention, deletion and contact',
-      'Local data stays in app storage. Export a backup before uninstalling if you want to keep a copy. Manage exported files where you saved them. Signing out leaves cloud records in your account. You can manage tasks and empty the trash in the workspace. To request access, correction or deletion of account information, contact the operator of your sync service.',
+      'Local data stays in app storage. Export a backup before uninstalling if you want to keep a copy. Manage exported files where you saved them. Signing out leaves cloud records in your account. You can manage tasks in the workspace. To permanently delete tasks, select them in the trash and confirm deletion. To request access, correction or deletion of account information, contact the operator of your sync service.',
     ],
   ],
 };
@@ -47,9 +48,11 @@ export default function PrivacyScreen() {
   const lang = override ?? appLanguage;
   const dark = useUIStore((s) => s.isDark),
     color = dark ? '#f3f4f6' : '#172033';
+  const backgroundColor = dark ? '#111827' : 'white';
   return (
-    <ScrollView
-      style={{ backgroundColor: dark ? '#111827' : 'white' }}
+    <EdgeScrollView
+      edgeColor={backgroundColor}
+      style={{ backgroundColor }}
       contentContainerStyle={{ padding: 24, gap: 14 }}
     >
       <Text style={{ fontSize: 24, fontWeight: '700', color }}>
@@ -74,6 +77,6 @@ export default function PrivacyScreen() {
       >
         {SUPPORT_EMAIL}
       </Text>}
-    </ScrollView>
+    </EdgeScrollView>
   );
 }

@@ -44,6 +44,14 @@ export async function readAccountTimer(account: string) {
   return (await readState(scoped)).timer;
 }
 
+// The server can't see a running timer or a session still waiting to upload.
+export async function hasLocalAccountFocus(account: string, taskId: string) {
+  const scoped = scopedAccount(account);
+  await writes;
+  const { timer, pending } = await readState(scoped);
+  return timer?.taskId === taskId || pending.some(record => record.taskId === taskId);
+}
+
 export function changeAccountTimer(account: string, action: TimerAction, duration: number, taskId: string | null, options?: Preferences) {
   return update(scopedAccount(account), state => {
     const { timer, record } = transitionTimer(state.timer, action, duration, taskId, Date.now(), options);

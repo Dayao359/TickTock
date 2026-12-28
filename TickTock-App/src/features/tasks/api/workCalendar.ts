@@ -19,13 +19,14 @@ function selectCalendar() {
     source = api;
     generation = workspaceGeneration;
     cached = refreshing = undefined;
-    supported = completionSupported = false;
+    supported = completionSupported = repeatUndoSupported = false;
     resetWorkCalendars();
   }
   return api;
 }
 let supported = false;
 let completionSupported = false;
+let repeatUndoSupported = false;
 
 function install(data: unknown) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
@@ -58,14 +59,16 @@ async function download() {
   const api = selectCalendar();
   supported = false;
   completionSupported = false;
+  repeatUndoSupported = false;
   await loadCachedWorkCalendar();
   if (!api || epoch !== workspaceGeneration) return;
-  const response = await apiClient.get<{ calendars?: unknown; completionRepeat?: boolean }>(
+  const response = await apiClient.get<{ calendars?: unknown; completionRepeat?: boolean; repeatUndoPolicy?: boolean }>(
     '/work-calendar', { silent: true, timeout: 6000 },
   );
   if (epoch !== workspaceGeneration || source !== api) return;
   supported = install(response?.calendars);
   completionSupported = supported && response?.completionRepeat === true;
+  repeatUndoSupported = response?.repeatUndoPolicy === true;
   if (!supported) return;
   try {
     // Only the normalized, version-checked entries are written, never the raw response.
@@ -86,6 +89,15 @@ function requestCalendar() {
 
 export async function refreshWorkCalendar() {
   await requestCalendar().catch(() => undefined);
+}
+
+export class RepeatPolicyError extends Error {}
+
+export async function assertRepeatUndoSupported() {
+  selectCalendar();
+  if (localProfileId || repeatUndoSupported) return;
+  await refreshWorkCalendar();
+  if (!repeatUndoSupported) throw new RepeatPolicyError(tr('暂时无法确保保留下一期，未取消完成'));
 }
 
 type Schedule = Partial<Pick<Task, 'legalWorkday' | 'restPolicy' | 'repeatMonth' | 'date'>> & { repeat?: string };

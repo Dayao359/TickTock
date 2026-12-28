@@ -6,6 +6,9 @@ export type Priority = 'high' | 'medium' | 'low' | 'none';
 /** 重复规则 */
 export type RepeatRule = 'none' | 'daily' | 'weekday' | 'weekly' | 'monthly' | 'yearly' | 'completion';
 
+// An occurrence ID can be reused when a completion-based task is checked again.
+export type RepeatOccurrence = { id: string; createdAt: string };
+
 /** 子任务 */
 export interface SubTask {
   id: string;

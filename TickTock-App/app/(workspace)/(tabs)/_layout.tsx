@@ -25,7 +25,7 @@ export default function TabsLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
-      <TaskInputHost>
+      <TaskInputHost overlayOpen={ai.open}>
         <MenuHost>
           <Tabs
             layout={({ state, descriptors, navigation }) => (

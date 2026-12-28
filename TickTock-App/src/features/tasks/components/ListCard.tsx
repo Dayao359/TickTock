@@ -5,6 +5,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import type { TaskGroup } from '@/shared/types';
 import { defaultListId } from '../taskViews';
+import { taskCardSurface } from '../taskLayout';
 import { useUIStore } from '@/state/ui/useUIStore';
 
 const RING_LENGTH = 2 * Math.PI * 19;
@@ -94,7 +95,7 @@ export default memo(function ListCard({
         styles.card,
         {
           backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
-          borderColor: isDark ? '#374151' : '#E5E7EB',
+          borderColor: isDark ? '#364154' : '#F3F4F6',
         },
       ]}
     >
@@ -144,12 +145,11 @@ export default memo(function ListCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 76,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
+    ...taskCardSurface,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    gap: 11,
     flexDirection: 'row',
     alignItems: 'center',
   },

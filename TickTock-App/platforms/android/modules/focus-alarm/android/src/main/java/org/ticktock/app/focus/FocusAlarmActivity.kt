@@ -91,7 +91,12 @@ class FocusAlarmActivity : Activity() {
       background = rounded(accent, 16); setTextColor(surface)
       setOnClickListener { dismissAlarm() }
     }, params(-1, -2, 40))
-    setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(surface); addView(stack) })
+    setContentView(ScrollView(this).apply {
+      isVerticalScrollBarEnabled = false
+      isFillViewport = true
+      setBackgroundColor(surface)
+      addView(stack)
+    })
   }
   private fun dismissAlarm() {
     shown?.let { FocusAlarm.dismiss(this, it.uri) }

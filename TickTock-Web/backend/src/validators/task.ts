@@ -44,7 +44,8 @@ export const createTaskSchema = z.object({
   groupId: z.string().optional().nullable(),
 }).refine(validInterval, intervalIssue);
 
-export const updateTaskSchema = z.object({
+// Offline uploads reuse the stored fields, never the commands on a single PUT.
+export const taskUpdateFields = z.object({
   ...scheduleFields,
   title: z.string().min(1).max(200).optional(),
   content: z.string().max(10000).optional().nullable(),
@@ -66,3 +67,18 @@ export const updateTaskSchema = z.object({
   groupId: z.string().optional().nullable(),
 }).refine(validInterval, intervalIssue)
   .refine(t => t.completed !== false || t.completedAt == null, { path: ['completedAt'], message: '未完成任务不能带有完成时间' });
+
+const repeatReceipt = z.strictObject({
+  id: z.string().min(1).max(191).regex(/^\S+$/),
+  createdAt: z.string().datetime({ offset: true }),
+});
+export type RepeatReceipt = z.infer<typeof repeatReceipt>;
+
+export const updateTaskSchema = taskUpdateFields.safeExtend({
+  undoRepeat: repeatReceipt.optional(),
+  keepNextOccurrence: z.literal(true).optional(),
+}).refine(t => !(t.undoRepeat && t.keepNextOccurrence), {
+  path: ['undoRepeat'], message: '不能同时撤销并保留下一期',
+}).refine(t => !(t.undoRepeat || t.keepNextOccurrence) || (t.completed === false && !t.deleted), {
+  path: ['completed'], message: '仅取消完成时可以指定下一期的处理方式',
+});

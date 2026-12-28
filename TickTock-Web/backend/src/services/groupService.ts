@@ -1,6 +1,5 @@
 import { prisma } from '../prisma';
 import { checkOwnership } from '../utils/ownership';
-import { AppError } from '../utils/AppError';
 import { logOperation } from '../utils/operationLog';
 
 export class GroupService {
@@ -59,7 +58,7 @@ export class GroupService {
     await prisma.$transaction([
       prisma.task.updateMany({
         where: { groupId },
-        data: { groupId: null },
+        data: { groupId: null, repeatPristine: false },
       }),
       prisma.taskGroup.delete({
         where: { id: groupId },
@@ -114,7 +113,7 @@ export class GroupService {
     // Disconnect tasks from group
     await prisma.task.updateMany({
       where: { groupId },
-      data: { groupId: null },
+      data: { groupId: null, repeatPristine: false },
     });
 
     await prisma.taskGroup.delete({

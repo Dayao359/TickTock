@@ -1,12 +1,15 @@
 import type { Prisma } from '@prisma/client';
 import { generateRepeatTasks } from '../../src/utils/repeatTasks';
 
+vi.mock('../../src/prisma', () => ({ prisma: {} }));
+
 async function following(input: Partial<Prisma.TaskCreateManyInput> & { date: string }) {
   const original = { id: 'source', userId: 'account', title: '例行任务', scheduleZone: 'Asia/Shanghai',
     repeatDays: 0, repeatAnchor: null, ...input };
   const findMany = vi.fn().mockResolvedValueOnce([original]).mockResolvedValueOnce([]);
-  const createMany = vi.fn();
-  const db = { task: { findMany, createMany } } as unknown as Prisma.TransactionClient;
+  const createMany = vi.fn().mockResolvedValue({ count: 1 });
+  const findFirst = vi.fn().mockResolvedValue({ id: 'child', createdAt: new Date() });
+  const db = { task: { findMany, createMany, findFirst } } as unknown as Prisma.TransactionClient;
   await generateRepeatTasks(original.userId, original.id, db);
   return createMany.mock.calls[0]?.[0].data as Prisma.TaskCreateManyInput | undefined;
 }
@@ -68,10 +71,15 @@ test('completed online tasks keep their original history and create a single fut
   const createMany = vi.fn().mockResolvedValue({count:1});
   const findMany = vi.fn().mockResolvedValueOnce([original]).mockResolvedValueOnce([])
     .mockResolvedValueOnce([original]).mockResolvedValueOnce([{sourceId:original.id}]);
-  const db = {task:{findMany,createMany}} as unknown as Prisma.TransactionClient;
+  const child = { id: 'child', createdAt: new Date('2026-12-09T06:00:01.007Z') };
+  const findFirst = vi.fn().mockResolvedValue(child);
+  const db = { task: { findMany, createMany, findFirst } } as unknown as Prisma.TransactionClient;
   try {
-    await generateRepeatTasks(original.userId, original.id, db);
-    await generateRepeatTasks(original.userId, original.id, db);
+    expect(await generateRepeatTasks(original.userId, original.id, db)).toEqual({
+      repeatCreated: { id: child.id, createdAt: child.createdAt.toISOString() },
+    });
+    expect(await generateRepeatTasks(original.userId, original.id, db)).toBeUndefined();
+    expect(findFirst).toHaveBeenCalledTimes(1);
     expect(createMany).toHaveBeenCalledTimes(1);
     expect(createMany).toHaveBeenCalledWith({skipDuplicates:true,data:expect.objectContaining({
       sourceId:original.id, date:'2026-12-11', repeatDays:40, completed:false, reminderFired:false,

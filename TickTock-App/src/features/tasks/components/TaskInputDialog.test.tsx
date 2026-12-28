@@ -6,8 +6,10 @@ import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import type { BatchEditor } from '@/features/ai/batchEditor';
 import { groupsApi } from '../api/groupsApi';
 import { tasksApi } from '../api/tasksApi';
-import TaskInputDialog, { type TaskInput } from './TaskInputDialog';
+import TaskInputDialog, { TaskInputHost, type TaskInput } from './TaskInputDialog';
+import { TaskOverlayOpen } from './taskBack';
 
+jest.mock('expo-router', () => ({ usePathname: () => '/tasks', useRouter: () => ({}) }));
 jest.mock('../api/groupsApi', () => ({ groupsApi: { create: jest.fn() } }));
 jest.mock('../api/tasksApi', () => ({ tasksApi: { create: jest.fn() } }));
 jest.mock('../api/workCalendar', () => ({ assertScheduleSupported: jest.fn().mockResolvedValue(undefined) }));
@@ -52,6 +54,20 @@ afterAll(() => jest.restoreAllMocks());
 beforeEach(() => {
   jest.clearAllMocks();
   useWorkspaceStore.setState({ tasks: [], groups: [group], defaultListName: '收件箱' });
+});
+
+test('the host suspends underlying task back handlers only while AI covers the page', () => {
+  function Page() {
+    const covered = React.useContext(TaskOverlayOpen);
+    return <View testID={covered ? 'covered' : 'ready'} />;
+  }
+  const host = (open: boolean) => <TaskInputHost overlayOpen={open}><Page /></TaskInputHost>;
+  const ui = render(host(false));
+  expect(ui.getByTestId('ready')).toBeTruthy();
+  ui.rerender(host(true));
+  expect(ui.getByTestId('covered')).toBeTruthy();
+  ui.rerender(host(false));
+  expect(ui.getByTestId('ready')).toBeTruthy();
 });
 
 test('duplicate names stay editable and only the successful server response advances the batch', async () => {

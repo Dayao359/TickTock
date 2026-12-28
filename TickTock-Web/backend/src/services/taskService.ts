@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../prisma';
 import { AppError } from '../utils/AppError';
 import { checkOwnership } from '../utils/ownership';
-import { generateRepeatTasks, undoCompletionRepeat } from '../utils/repeatTasks';
+import { generateRepeatTasks, repeatTransaction, undoRepeatOccurrence } from '../utils/repeatTasks';
 import { logOperation } from '../utils/operationLog';
 import { completedAtSchema, repeatMonthSchema, repeatRuleSchema, repeatUnitSchema, restPolicySchema, validInterval } from '../validators/task';
 
@@ -64,7 +64,11 @@ export class TaskService {
       const all=await tx.task.findMany({where:{userId},select:{id:true,sortOrder:true},orderBy:[{sortOrder:{sort:'asc',nulls:'last'}},{createdAt:'desc'}]});
       const existing=new Map(all.map(t=>[t.id,t.sortOrder])), first=new Set(ids);
       const ordered=[...ids.filter(id=>existing.has(id)),...all.filter(t=>!first.has(t.id)).map(t=>t.id)];
-      for(const [sortOrder,id] of ordered.entries())if(existing.get(id)!==sortOrder)await tx.task.update({where:{id},data:{sortOrder}});
+      for (const [sortOrder, id] of ordered.entries()) {
+        if (existing.get(id) !== sortOrder) {
+          await tx.task.update({ where: { id }, data: { sortOrder, repeatPristine: false } });
+        }
+      }
     });
   }
   /**
@@ -209,26 +213,43 @@ export class TaskService {
     }
 
     const update = { where: { id: taskId }, data: dataToUpdate };
-    const undo = completed === false && existingTask.completed && existingTask.repeat === 'COMPLETION'
-      && !existingTask.deleted && deleted !== true;
+    const undo = completed === false && deleted !== true && (
+      data.undoRepeat || data.keepNextOccurrence ||
+      (existingTask.completed && existingTask.repeat === 'COMPLETION' && !existingTask.deleted)
+    );
     if (completed !== true && !undo) return prisma.task.update(update);
     const instant = data.completedAt ? new Date(data.completedAt) : new Date();
-    return prisma.$transaction(async tx => {
-      let task = await tx.task.update(update);
+    return repeatTransaction(async tx => {
+      const before = await checkOwnership(tx.task, taskId, userId, 'Task');
+      // Keep a per-source clock across undo/re-completion even in the same millisecond.
+      const updatedAt = new Date(Math.max(Date.now(), (before.updatedAt?.getTime() ?? 0) + 1));
+      const task = await tx.task.update({
+        where: { id: taskId, userId },
+        data: { ...dataToUpdate, updatedAt, completedAt: undo ? null : before.completedAt ?? instant },
+      });
       if (undo) {
-        const repeatUndo = await undoCompletionRepeat(tx, userId, taskId);
+        if (data.keepNextOccurrence) {
+          const child = await tx.task.findFirst({ where: { userId, sourceId: taskId }, select: { id: true } });
+          return child ? { ...task, repeatUndo: 'preserved' } : task;
+        }
+        if (!before.completed || before.deleted || before.repeat === 'NONE' ||
+            (!data.undoRepeat && before.repeat !== 'COMPLETION')) {
+          return data.undoRepeat ? { ...task, repeatUndo: 'preserved' } : task;
+        }
+        const repeatUndo = await undoRepeatOccurrence(tx, before, data.undoRepeat);
         return repeatUndo ? { ...task, repeatUndo } : task;
       }
-      // The first update locks the task. A retried completion must retain its original instant.
-      if (!task.completedAt) {
-        task = await tx.task.update({ where: { id: taskId }, data: { completedAt: instant } });
-      }
       if (!task.deleted && task.repeat !== 'NONE') {
+        // Rechecking a task whose next occurrence was kept must retire the old
+        // receipt. A retry of the same completion must leave it valid.
+        if (!before.completed) await tx.task.updateMany({
+          where: { userId, sourceId: taskId, repeatPristine: true }, data: { repeatPristine: false },
+        });
         const feedback = await generateRepeatTasks(userId, taskId, tx);
         if (feedback) return { ...task, ...feedback };
       }
       return task;
-    }, { isolationLevel: 'Serializable' });
+    });
   }
 
   /**

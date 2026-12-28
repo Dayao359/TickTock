@@ -3,7 +3,7 @@ import { AppState, type ScrollView, type NativeSyntheticEvent, type NativeScroll
 import { usePathname, useRouter, type Href } from 'expo-router';
 import { create } from 'zustand';
 import { useAuthStore } from '@/state/auth/useAuthStore';
-import { type StartPage, type TaskStart, startPages, taskStartLabels, useUIStore } from '@/state/ui/useUIStore';
+import { type StartPage, type TaskStart, readTaskStart, startPages, useUIStore } from '@/state/ui/useUIStore';
 import { getResumePoint, setResumePoint } from './storage';
 
 type ViewState = {
@@ -19,7 +19,7 @@ let restorePath: string | undefined;
 export function cancelRestoredPath() {
   restorePath = undefined;
 }
-const safePage = /^\/(tasks|matrix|focus|countdown|stats|about|profile-edit|countdown-new|today\/new|(?:habit|task)\/[\w:-]+|list\/[\w:-]+(?:\/task\/[\w:-]+)?|filter\/(?:today|done|trash)\/[\w:-]+)$/;
+const safePage = /^\/(tasks|matrix|focus|countdown|stats|about|profile-edit|countdown-new|today\/new|(?:habit|task)\/[\w:-]+|list\/[\w:-]+(?:\/task\/[\w:-]+)?|filter\/(?:lists|today|trash)\/[\w:-]+)$/;
 export function resetWorkspaceMemory() {
   current = { tab: 'tasks', path: '/tasks' };
   offsets = {};
@@ -40,6 +40,13 @@ export async function resumeTab(userId: string, fallback: StartPage): Promise<St
     if (!raw) return fallback;
     const point: Point = JSON.parse(raw);
     await setResumePoint(null);
+    if (typeof point.path !== 'string') return fallback;
+    if (point.path === '/trash') {
+      point.tab = 'tasks';
+      point.filter = 'trash';
+      point.path = '/tasks';
+    }
+    point.path = point.path.replace(/^\/filter\/done\//, '/filter/today/');
     if (point.userId !== userId || !Object.hasOwn(startPages, point.tab) || !safePage.test(point.path)) return fallback;
     const prefs = useUIStore.getState();
     const normalStart = point.reason !== 'update';
@@ -49,7 +56,7 @@ export async function resumeTab(userId: string, fallback: StartPage): Promise<St
     offsets = point.offsets ?? {};
     useViewState.setState({ section: point.section === '倒计时' ? '倒计时' : '打卡',
       listId: !useDefaultFilter && typeof point.listId === 'string' ? point.listId : undefined,
-      filter: useDefaultFilter ? prefs.taskStart : point.filter && Object.hasOwn(taskStartLabels, point.filter) ? point.filter : undefined });
+      filter: useDefaultFilter ? prefs.taskStart : readTaskStart(point.filter) });
     restorePath = useDefaultPage || (useDefaultFilter && tab === 'tasks') || point.path === '/' + tab ? undefined : point.path;
     return tab;
   } catch { return fallback; }

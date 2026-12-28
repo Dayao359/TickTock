@@ -4,7 +4,7 @@ import {
   View,
   Text,
   Pressable,
-  ScrollView,
+  type ScrollView,
   BackHandler,
   ActivityIndicator,
   RefreshControl,
@@ -13,6 +13,7 @@ import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from '@/shared/i18n';
 import BottomSheet from '@/shared/components/ui/BottomSheet';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { analyze, localDay, stamp, rate, type Period, type Range } from '../analysis';
 import { useStatistics } from '../useStatistics';
 import { Note, Metrics, Segments, SheetTitle, ui, usePalette } from '../components';
@@ -116,7 +117,9 @@ export default function StatsScreen() {
   };
   return (
     <View style={{ flex: 1, backgroundColor: c.page }}>
-      <ScrollView
+      <EdgeScrollView
+        edgeColor={c.page}
+        showsVerticalScrollIndicator={false}
         ref={scroll}
         contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 126 }}
         refreshControl={
@@ -201,7 +204,7 @@ export default function StatsScreen() {
               ))}
           </View>
         )}
-      </ScrollView>
+      </EdgeScrollView>
       <BottomSheet isOpen={choosing} onClose={() => setChoosing(false)}>
         <SheetTitle title={tr('选择习惯')} close={() => setChoosing(false)} />
         {habits.map(({ card }) => (

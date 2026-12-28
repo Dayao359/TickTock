@@ -2,15 +2,19 @@ import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
+  StyleSheet,
+  type ScrollView,
+  type ColorValue,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/shared/hooks/useKeyboardOverlap';
+import EdgeScrollView from './EdgeScrollView';
 
 interface KeyboardSafeScrollViewProps extends ScrollViewProps {
+  edgeColor?: ColorValue;
   containerStyle?: StyleProp<ViewStyle>;
   extraBottomPadding?: number;
   keyboardVerticalOffset?: number;
@@ -20,6 +24,7 @@ interface KeyboardSafeScrollViewProps extends ScrollViewProps {
 
 export default function KeyboardSafeScrollView({
   children,
+  edgeColor,
   containerStyle,
   contentContainerStyle,
   extraBottomPadding = 24,
@@ -44,8 +49,10 @@ export default function KeyboardSafeScrollView({
       keyboardVerticalOffset={keyboardVerticalOffset}
       style={[{ flex: 1 }, containerStyle]}
     >
-      <ScrollView
+      <EdgeScrollView
         {...props}
+        edgeColor={edgeColor ?? StyleSheet.flatten(style)?.backgroundColor ?? StyleSheet.flatten(containerStyle)?.backgroundColor ?? '#FFF'}
+        showsHorizontalScrollIndicator={false}
         ref={scrollRef}
         style={[{ flex: 1 }, style]}
         contentContainerStyle={[
@@ -60,7 +67,7 @@ export default function KeyboardSafeScrollView({
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       >
         {children}
-      </ScrollView>
+      </EdgeScrollView>
     </KeyboardAvoidingView>
   );
 }

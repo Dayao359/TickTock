@@ -1,20 +1,47 @@
 import { prisma } from '../prisma';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Task } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { completionPreview, dayBit, dayInZone, isCalendarDay, nextDueDate, shiftReminder, todayInZone } from './taskSchedule';
-import { repeatUnitSchema, restPolicySchema } from '../validators/task';
+import { repeatUnitSchema, restPolicySchema, type RepeatReceipt } from '../validators/task';
 
-export async function undoCompletionRepeat(db: Prisma.TransactionClient, userId: string, sourceId: string) {
-  const child = await db.task.findFirst({ where: { userId, sourceId } });
-  if (!child) return;
+// A listing and a completion can both read the same source before taking a write
+// lock. Retry only a transaction that Prisma reports as rolled back.
+export async function repeatTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(run, { isolationLevel: 'Serializable' });
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof Error) || !('code' in error) || error.code !== 'P2034') throw error;
+    }
+  }
+}
+
+export async function undoRepeatOccurrence(
+  db: Prisma.TransactionClient, source: Pick<Task, 'id' | 'userId' | 'repeat'>, receipt?: RepeatReceipt,
+) {
+  const { id: sourceId, userId } = source;
+  const children = await db.task.findMany({ where: { userId, sourceId }, take: 2 });
+  const child = children[0];
+  if (!child) return receipt ? 'preserved' : undefined;
+  if (children.length !== 1 || child.sourceId !== sourceId || child.userId !== userId || child.repeat !== source.repeat) {
+    return 'preserved';
+  }
+  // The id is stable across re-completion. Require the original timestamp since
+  // parsing can round a different value to the same millisecond.
+  if (receipt && (child.id !== receipt.id || child.createdAt.toISOString() !== receipt.createdAt)) {
+    return 'preserved';
+  }
   // A completed, changed or independently used occurrence belongs to the user.
-  if (!child.repeatPristine || child.completed || child.deleted || child.repeat !== 'COMPLETION' ||
+  if (!child.repeatPristine || child.completed || child.deleted ||
       await db.focusSession.findFirst({ where: { userId, taskId: child.id }, select: { id: true } }) ||
       await db.task.findFirst({ where: { userId, sourceId: child.id }, select: { id: true } })) {
     return 'preserved';
   }
   const { count } = await db.task.deleteMany({
-    where: { id: child.id, userId, sourceId, repeatPristine: true, completed: false, deleted: false, updatedAt: child.updatedAt },
+    where: {
+      id: child.id, userId, sourceId, repeatPristine: true, completed: false, deleted: false,
+      createdAt: child.createdAt, updatedAt: child.updatedAt,
+    },
   });
   return count ? 'removed' : 'preserved';
 }
@@ -77,12 +104,12 @@ export const generateRepeatTasks = async (userId: string, taskId?: string, db: P
       if (onCompletion && taskId) return { repeatUnavailable: true };
       continue;
     }
-    if (onCompletion && !taskId && db === prisma) {
+    if (!taskId && db === prisma) {
       // During list-based recovery an undo can commit between the two bulk reads.
       // Recheck this one source and its child together before recreating anything.
-      await prisma.$transaction(async tx => {
+      await repeatTransaction(async tx => {
         await generateRepeatTasks(userId, task.id, tx);
-      }, { isolationLevel: 'Serializable' });
+      });
       continue;
     }
     const reminder = shiftReminder(task.reminder, date, nextDate, task.scheduleZone);
@@ -98,17 +125,18 @@ export const generateRepeatTasks = async (userId: string, taskId?: string, db: P
 
     // A stable primary key also covers simultaneous completion/list requests.
     const id = (onCompletion && task.repeatChildId) || 'repeat_' + createHash('sha256').update(task.id).digest('hex');
-    await db.task.createMany({
+    const inserted = await db.task.createMany({
       skipDuplicates: true,
       data: {
         id,
+        createdAt: new Date(Math.max(Date.now(), task.updatedAt?.getTime() ?? 0)),
         title: task.title,
         content: task.content,
         date: nextDate,
         priority: task.priority,
         completed: false,
         completedAt: null,
-        repeatPristine: onCompletion,
+        repeatPristine: true,
         deleted: false,
         pinned: task.pinned,
         repeat: task.repeat,
@@ -124,5 +152,12 @@ export const generateRepeatTasks = async (userId: string, taskId?: string, db: P
         groupId: task.groupId,
       },
     });
+    // A duplicate skipped by the database was created by another operation.
+    if (taskId && inserted.count === 1) {
+      const child = await db.task.findFirst({
+        where: { id, userId, sourceId: task.id }, select: { id: true, createdAt: true },
+      });
+      if (child) return { repeatCreated: { id: child.id, createdAt: child.createdAt.toISOString() } };
+    }
   }
 };

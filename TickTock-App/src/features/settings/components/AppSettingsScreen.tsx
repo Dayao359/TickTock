@@ -4,7 +4,8 @@ import { useTranslation } from '@/shared/i18n';
 import { startUpdate, startApk, installDownloadedApk, resumeUpdate, useApkTransfer, useUpdateTransfer, viewDownload } from '../updateTransfer';
 import { MenuHost } from '@/shared/components/ui/AnchoredMenu';
 import { useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import SettingsDropdown, { type DropdownControls } from './SettingsDropdown';
 import DataModeMenu from '@/features/local/DataModeMenu';
 import { useLocalSearchParams } from 'expo-router';
@@ -23,7 +24,6 @@ const pageIcons = {
   stats: 'bar-chart-outline',
   lists: 'list-outline',
   today: 'today-outline',
-  done: 'checkmark-circle-outline',
   trash: 'trash-outline',
 } as const;
 function DefaultPageSelect<K extends keyof typeof pageIcons>({
@@ -136,7 +136,8 @@ export default function AppSettingsScreen() {
   return (
     <MenuHost>
       <SettingsPage title={tr("设置")}>
-        <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+        <EdgeScrollView edgeColor={isDark ? '#111827' : '#FFFFFF'}
+          contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={headingStyle}>{tr("外观")}</Text>
           <View style={groupStyle}>
           <DefaultPageSelect
@@ -231,7 +232,7 @@ export default function AppSettingsScreen() {
           <View className="px-4 py-3" style={groupStyle}>
             <FeedbackLinks isDark={isDark} />
           </View>
-        </ScrollView>
+        </EdgeScrollView>
       </SettingsPage>
     </MenuHost>
   );

@@ -9,7 +9,6 @@ import { getStartPage, getTaskStart, saveStartPage, saveTaskStart } from '@/shar
 export const taskStartLabels = {
   lists: '清单',
   today: '今日',
-  done: '已完成',
   trash: '回收站',
 } as const;
 export const startPages = {
@@ -21,6 +20,13 @@ export const startPages = {
 } as const;
 export type StartPage = keyof typeof startPages;
 export type TaskStart = keyof typeof taskStartLabels;
+
+// Old profiles and backups may still refer to the retired completed tab.
+export function readTaskStart(value: unknown): TaskStart | undefined {
+  if (value === 'lists' || value === 'today' || value === 'trash') return value;
+  if (value === 'done') return 'today';
+  return undefined;
+}
 
 type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -66,12 +72,13 @@ export const useUIStore = create<UIState>((set) => ({
   loadStartPreferences: async () => {
     if (localProfileId) {
       const p = await preferences(localProfileId);
+      const taskStart = readTaskStart(p.taskStart);
       set({
-        taskStart: p.taskStart ?? 'today',
-        initialTaskFilter: p.taskStart ?? 'today',
+        taskStart: taskStart ?? 'today',
+        initialTaskFilter: taskStart ?? 'today',
         startPage: p.startPage ?? 'tasks',
         hasStartPagePreference: !!p.startPage,
-        hasTaskStartPreference: !!p.taskStart,
+        hasTaskStartPreference: !!taskStart,
       });
       return;
     }
@@ -83,12 +90,10 @@ export const useUIStore = create<UIState>((set) => ({
       page && Object.prototype.hasOwnProperty.call(startPages, page)
         ? (page as StartPage)
         : 'tasks';
-    const saved =
-      raw && Object.prototype.hasOwnProperty.call(taskStartLabels, raw)
-        ? (raw as TaskStart)
-        : 'today';
+    const taskStart = readTaskStart(raw);
+    const saved = taskStart ?? 'today';
     set({ startPage, taskStart: saved, initialTaskFilter: saved,
-      hasStartPagePreference: page === startPage, hasTaskStartPreference: raw === saved });
+      hasStartPagePreference: page === startPage, hasTaskStartPreference: !!taskStart });
   },
   setTaskStart: async (taskStart) => {
     if (localProfileId) await savePreference(localProfileId, 'taskStart', taskStart);

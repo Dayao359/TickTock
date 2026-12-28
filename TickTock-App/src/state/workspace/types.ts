@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand';
 
-import type { AppNotification, Task, TaskGroup } from '@/shared/types';
+import type { AppNotification, RepeatOccurrence, Task, TaskGroup } from '@/shared/types';
 
 export type TaskCreateDetails = Pick<Task, 'content' | 'date' | 'priority' | 'tags' | 'attachments'>
   & Partial<Pick<Task, 'repeat' | 'repeatDays' | 'repeatAnchor' | 'repeatMonth' |
@@ -15,8 +15,11 @@ export interface TaskSlice {
   softDeleteTask: (id: string) => Promise<void>;
   restoreTask: (id: string) => Promise<void>;
   permanentDeleteTask: (id: string) => Promise<boolean>;
-  emptyTrash: () => Promise<void>;
-  toggleComplete: (id: string) => Promise<void>;
+  toggleComplete: (id: string, restoreAt?: string, options?: {
+    undoRepeat?: RepeatOccurrence;
+    onCreated?: (occurrence: RepeatOccurrence) => void;
+    onNotice?: (message: string) => void;
+  }) => Promise<boolean>;
   togglePin: (id: string) => Promise<void>;
   addSubtask: (taskId: string, title: string) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;

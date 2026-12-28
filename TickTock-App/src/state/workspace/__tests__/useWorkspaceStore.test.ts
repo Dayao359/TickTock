@@ -6,6 +6,8 @@ import { getTodayStr } from '@/shared/lib/taskUtils';
 import { showToast } from '@/shared/components/ui/Toast';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { defaultListId } from '@/features/tasks/taskViews';
+import { runTaskOperation } from '@/features/tasks/taskOperations';
+import { selectWorkspace } from '@/features/local/context';
 import { preferences, savePreference } from '@/features/local/database';
 import * as SecureStore from 'expo-secure-store';
 
@@ -181,7 +183,7 @@ describe('useWorkspaceStore', () => {
     useWorkspaceStore.setState({ tasks: [completed] });
     mockedTasksApi.update.mockResolvedValueOnce({ success: false, data: completed });
     await toggle(task.id);
-    expect(mockedTasksApi.update).toHaveBeenLastCalledWith(task.id, { completed: false, completedAt: null });
+    expect(mockedTasksApi.update).toHaveBeenLastCalledWith(task.id, { completed: false, completedAt: null, keepNextOccurrence: true });
     expect(useWorkspaceStore.getState().tasks[0]).toEqual(completed);
     expect(reloadData).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
@@ -190,15 +192,71 @@ describe('useWorkspaceStore', () => {
   it.each([
     ['removed', '已撤销下一期任务'],
     ['preserved', '下一期已有变更，已保留'],
-  ] as const)('取消勾选后按数据源结果刷新并提示 %s', async (repeatUndo, message) => {
+  ] as const)('撤销刚才的完成后按数据源结果刷新并提示 %s', async (repeatUndo, message) => {
     const task: Task = { ...TASK, repeat: 'completion', completed: true, completedAt: '2026-02-13T16:05:00.000Z' };
     const reloadData = jest.fn();
     useWorkspaceStore.setState({ tasks: [task], reloadData });
     mockedTasksApi.update.mockResolvedValueOnce({ success: true, data: { ...task, repeatUndo } });
-    await useWorkspaceStore.getState().toggleComplete(task.id);
+    const undoRepeat = { id: 'next', createdAt: task.completedAt! };
+    await useWorkspaceStore.getState().toggleComplete(task.id, undefined, { undoRepeat });
+    expect(mockedTasksApi.update).toHaveBeenCalledWith(task.id, { completed: false, completedAt: null, undoRepeat });
     expect(reloadData).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(message);
     expect(useWorkspaceStore.getState().tasks[0]).toMatchObject({ completed: false, completedAt: null });
+  });
+
+  it('批量撤销仅传回本次各自新建的下一期，已有下一期始终保留', async () => {
+    const daily: Task = { ...TASK, repeat: 'daily' };
+    const relative: Task = { ...TASK, id: 'relative', repeat: 'completion' };
+    const existing: Task = { ...TASK, id: 'existing', repeat: 'weekly' };
+    const tasks = [daily, relative, existing];
+    const reloadData = jest.fn();
+    const a = { id: 'next-a', createdAt: '2026-02-13T16:05:00.000Z' };
+    const b = { id: 'next-b', createdAt: '2026-02-13T16:05:01.000Z' };
+    useWorkspaceStore.setState({ tasks, reloadData });
+    mockedTasksApi.update
+      .mockResolvedValueOnce({ success: true, data: { ...daily, repeatCreated: a } })
+      .mockResolvedValueOnce({ success: true, data: { ...relative, repeatCreated: b } })
+      .mockResolvedValueOnce({ success: true, data: existing })
+      .mockResolvedValueOnce({ success: true, data: { ...daily, repeatUndo: 'removed' } })
+      .mockResolvedValueOnce({ success: true, data: { ...relative, repeatUndo: 'removed' } })
+      .mockResolvedValueOnce({ success: true, data: { ...existing, repeatUndo: 'preserved' } });
+    const undo = await runTaskOperation({ kind: 'toggle', tasks });
+    expect(undo.rows.map(row => row.repeatCreated)).toEqual([a, b, undefined]);
+    const result = await runTaskOperation(undo);
+    expect(mockedTasksApi.update.mock.calls.slice(3)).toEqual([
+      [daily.id, { completed: false, undoRepeat: a }],
+      [relative.id, { completed: false, completedAt: null, undoRepeat: b }],
+      [existing.id, { completed: false, keepNextOccurrence: true }],
+    ]);
+    expect(result.notices).toEqual(['已撤销下一期任务', '下一期已保留']);
+    expect(reloadData).toHaveBeenCalledTimes(5);
+  });
+
+  it('手动取消后始终保留下期，旧撤销也不会影响再次完成的记录', async () => {
+    const task: Task = { ...TASK, repeat: 'completion' };
+    const a = { id: 'next', createdAt: '2026-02-13T16:05:00.000Z' };
+    useWorkspaceStore.setState({ tasks: [task], reloadData: jest.fn() });
+    mockedTasksApi.update
+      .mockResolvedValueOnce({ success: true, data: { ...task, repeatCreated: a } })
+      .mockResolvedValueOnce({ success: true, data: { ...task, repeatUndo: 'preserved' } });
+    const undo = await runTaskOperation({ kind: 'toggle', tasks: [task] });
+    await useWorkspaceStore.getState().toggleComplete(task.id);
+    expect(mockedTasksApi.update).toHaveBeenLastCalledWith(task.id, { completed: false, completedAt: null, keepNextOccurrence: true });
+    expect(showToast).toHaveBeenCalledWith('下一期已保留');
+    useWorkspaceStore.setState({ tasks: [{ ...task, completed: true, completedAt: '2026-02-14T00:05:00.000Z' }] });
+    expect((await runTaskOperation(undo)).rows).toHaveLength(0);
+    expect(mockedTasksApi.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('从详情删除并恢复已完成的重复任务时不触发取消完成', async () => {
+    const task: Task = { ...TASK, repeat: 'completion', completed: true, completedAt: '2026-02-14T00:05:00.000Z' };
+    useWorkspaceStore.setState({ tasks: [task] });
+    mockedTasksApi.update.mockResolvedValueOnce({ success: true, data: task }).mockResolvedValueOnce({ success: true, data: task });
+    await useWorkspaceStore.getState().softDeleteTask(task.id);
+    await useWorkspaceStore.getState().restoreTask(task.id);
+    expect(mockedTasksApi.update.mock.calls).toEqual([[task.id, { deleted: true }], [task.id, { deleted: false }]]);
+    expect(useWorkspaceStore.getState().tasks[0]).toMatchObject(task);
   });
 
   it('创建、编辑和重新加载保留原定月份与休息日规则，旧任务保持普通工作日', async () => {
@@ -262,6 +320,16 @@ describe('useWorkspaceStore', () => {
     mockedTasksApi.update.mockResolvedValueOnce(acknowledged);
     expect(await setTasksTrashed([TASK.id], false)).toEqual([TASK.id]);
     expect(useWorkspaceStore.getState().tasks[0]).toMatchObject({ completed: true, deleted: false });
+  });
+
+  it('永久删除等待期间切换档案不会移除新档案的同名 ID', async () => {
+    useWorkspaceStore.setState({ tasks: [{ ...TASK, deleted: true }] });
+    mockedTasksApi.delete.mockResolvedValueOnce({ success: true, data: { id: TASK.id } });
+    const result = useWorkspaceStore.getState().permanentDeleteTask(TASK.id);
+    selectWorkspace(null);
+    useWorkspaceStore.setState({ tasks: [TASK] });
+    expect(await result).toBe(false);
+    expect(useWorkspaceStore.getState().tasks).toEqual([TASK]);
   });
 
   it('删除分组时应同步解除任务所属分组', async () => {

@@ -25,11 +25,35 @@ async function stableCreationId(profile: string, kind: 'habits' | 'completion', 
   ].join('-');
 }
 
-async function undoOccurrence(db: SQLiteDatabase, profile: string, tasks: LocalRecord[], id: string) {
-  const children = tasks.filter(r => r.value?.sourceId === id);
-  if (!children.length) return;
+// A completion-based occurrence reuses its ID after undo. Distinguish recreations
+// even when the device clock has not ticked between two serialized writes.
+let lastClock = 0, lastCreation = 0;
+function occurrenceCreatedAt() {
+  const clock = Date.now();
+  lastCreation = clock < lastClock ? clock : Math.max(clock, lastCreation + 1);
+  lastClock = clock;
+  return new Date(lastCreation).toISOString();
+}
+
+type OccurrenceUndo = 'legacy' | 'keep' | { id: string; createdAt: string };
+function occurrenceUndo(request: Fields): OccurrenceUndo {
+  if (!('undoRepeat' in request) && !('keepNextOccurrence' in request)) return 'legacy';
+  const proof = request.undoRepeat;
+  if (request.keepNextOccurrence === true || !proof || typeof proof !== 'object' ||
+      !('id' in proof) || typeof proof.id !== 'string' ||
+      !('createdAt' in proof) || typeof proof.createdAt !== 'string') return 'keep';
+  return { id: proof.id, createdAt: proof.createdAt };
+}
+
+async function undoOccurrence(db: SQLiteDatabase, profile: string, tasks: LocalRecord[], parent: LocalRecord, undo: OccurrenceUndo) {
+  const children = tasks.filter(r => r.value?.sourceId === parent.id);
+  if (undo === 'keep') return children.length ? 'preserved' : undefined;
+  if (!parent.value?.completed || parent.value.deleted || parent.value.repeat === 'NONE' || !children.length)
+    return undo === 'legacy' ? undefined : 'preserved';
   const child = children[0];
-  if (children.length !== 1 || !child.value?.repeatPristine || child.value.completed || child.value.deleted ||
+  if (undo !== 'legacy' && (undo.id !== child.id || undo.createdAt !== child.value?.createdAt)) return 'preserved';
+  if (children.length !== 1 || child.value?.repeat !== parent.value.repeat ||
+      !child.value?.repeatPristine || child.value.completed || child.value.deleted ||
       tasks.some(r => r.value?.sourceId === child.id) ||
       (await records(db, profile, 'focus-sessions')).some(r => r.value?.taskId === child.id) ||
       await db.getFirstAsync("SELECT 1 FROM timer WHERE profile=? AND json_extract(state,'$.taskId')=?", profile, child.id))
@@ -151,7 +175,16 @@ function stats(tasks: LocalRecord[], focus: LocalRecord[]) {
 export function localRequest(profile: string, verb: string, url: string, input?: unknown) {
   const path = new URL(url, 'https://local.invalid');
   const [name, id, action, entryId] = path.pathname.slice(1).split('/');
-  const data = input && typeof input === 'object' ? (input as Fields) : {};
+  const data: Fields = input && typeof input === 'object' ? { ...(input as Fields) } : {};
+  const undo = name === 'tasks' ? occurrenceUndo(data) : 'legacy';
+  if (name === 'tasks') {
+    delete data.undoRepeat;
+    delete data.keepNextOccurrence;
+    delete data.repeatCreated;
+    delete data.repeatUndo;
+    delete data.repeatUnavailable;
+    delete data.repeatPristine;
+  }
   // Capture the tap before the serialized database queue, which may finish after midnight.
   const completedAt = name === 'tasks' && data.completed === true ? data.completedAt ?? now() : null;
   return write(async (db) => {
@@ -290,9 +323,9 @@ export function localRequest(profile: string, verb: string, url: string, input?:
           next.repeatPristine = false;
       }
       const saved = await put(db, profile, kind, id, next);
-      if (kind === 'tasks' && row.value?.repeat === 'COMPLETION' && row.value.completed &&
-          data.completed === false && !next.deleted) {
-        const repeatUndo = await undoOccurrence(db, profile, live, id);
+      if (kind === 'tasks' && data.completed === false && !next.deleted &&
+          (undo !== 'legacy' || row.value?.repeat === 'COMPLETION')) {
+        const repeatUndo = await undoOccurrence(db, profile, live, row, undo);
         return { ...saved, id, ...(repeatUndo && { repeatUndo }) };
       }
       if (
@@ -300,9 +333,17 @@ export function localRequest(profile: string, verb: string, url: string, input?:
         data.completed === true &&
         !next.deleted &&
         (next.repeat === 'COMPLETION' ? !row.value?.completed : typeof next.date === 'string' && isCalendarDay(next.date)) &&
-        next.repeat !== 'NONE' &&
-        !live.some((r) => r.value?.sourceId === id)
+        next.repeat !== 'NONE'
       ) {
+        const existing = live.find(r => r.value?.sourceId === id);
+        if (existing) {
+          // Rechecking after the user kept the next occurrence must not revive
+          // permission to undo it with the previous completion's receipt.
+          if (!row.value?.completed && existing.value?.repeatPristine) {
+            await put(db, profile, kind, existing.id, { ...existing.value, repeatPristine: false });
+          }
+          return { ...saved, id };
+        }
         const t = taskSchema.parse(next);
         if (t.legalWorkday || t.restPolicy !== 'none') await loadCachedWorkCalendar();
         const byCompletion = t.repeat === 'COMPLETION';
@@ -319,6 +360,7 @@ export function localRequest(profile: string, verb: string, url: string, input?:
         const reminder = shiftReminder(t.reminder, isCalendarDay(t.date) ? t.date : baseDay, date, t.scheduleZone);
         const childId = byCompletion ? await stableCreationId(profile, 'completion', id) : randomUUID();
         if (live.some(r => r.id === childId)) return { ...saved, id };
+        const createdAt = occurrenceCreatedAt();
         await put(db, profile, kind, childId, {
           ...t,
           sourceId: id,
@@ -326,14 +368,15 @@ export function localRequest(profile: string, verb: string, url: string, input?:
           repeatAnchor,
           repeatMonth,
           repeatDays,
-          repeatPristine: byCompletion,
-          createdAt: now(),
+          repeatPristine: true,
+          createdAt,
           completed: false,
           completedAt: null,
           reminderFired: reminder != null && Date.parse(reminder) <= Date.now(),
           reminder,
           subtasks: t.subtasks.map((s) => ({ ...s, completed: false })),
         });
+        return { ...saved, id, repeatCreated: { id: childId, createdAt } };
       }
       return { ...saved, id };
     };

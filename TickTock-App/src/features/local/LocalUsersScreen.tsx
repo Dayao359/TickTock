@@ -1,6 +1,7 @@
 import { useTranslation } from '@/shared/i18n';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -150,7 +151,8 @@ export default function LocalUsersScreen() {
         style={{ alignSelf: 'flex-start', padding: 12, marginLeft: 8 }}>
         <Ionicons name="chevron-back" size={24} color={text} />
       </Pressable>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28 }}>
+      <EdgeScrollView edgeColor={background}
+        contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28 }}>
         <View style={{ width: panelWidth }}>
           <Text accessibilityRole="header" style={{ color: text, fontSize: 25, fontWeight: '700', marginBottom: 24 }}>{tr("选择本地用户")}</Text>
           {action === 'load' && <ActivityIndicator color={accent} />}
@@ -212,7 +214,7 @@ export default function LocalUsersScreen() {
             </Pressable>
           </View>}
         </View>
-      </ScrollView>
+      </EdgeScrollView>
       {renaming && Platform.OS !== 'android' && <QuickCreateSheet key={renaming.id} kind="profile" initialName={renaming.name}
         isOpen onClose={() => setRenaming(null)} onCreate={async name => {
           await saveName(name);

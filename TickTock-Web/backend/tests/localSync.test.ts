@@ -101,6 +101,20 @@ test('sync preserves an adjusted schedule through old clients and account backup
   expect([...tasks.values()][0]).toMatchObject({ repeatAnchor: 1, ...fields });
 });
 
+test('task update commands never enter offline record writes', async () => {
+  const value = {
+    title: '离线任务', date: '2026-10-09', repeat: 'DAILY', completed: false, createdAt: new Date().toISOString(),
+    sourceId: null, groupId: null, deletedAt: null, subtasks: [],
+    keepNextOccurrence: true, undoRepeat: { id: 'child', createdAt: new Date().toISOString() },
+  };
+  const item = { ...create(), kind: 'tasks', value };
+  await request(app).post('/record').send(item).expect(200);
+  const row = tasks.get(cloudKey('alice', item.profile, 'tasks', item.id));
+  expect(row).toMatchObject({ title: value.title, completed: false });
+  expect(row).not.toHaveProperty('undoRepeat');
+  expect(row).not.toHaveProperty('keepNextOccurrence');
+});
+
 test('new default fields do not invalidate old receipts, while changed preferences still cause a conflict', async () => {
   const value = { title: '旧任务', date: '2026-10-09', repeat: 'WEEKDAY',
     createdAt: new Date().toISOString(), sourceId: null, groupId: null, deletedAt: null, subtasks: [] };

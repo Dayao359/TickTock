@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { ActionRow } from '@/shared/components/ui/ActionRow';
 import { useFocusEffect } from 'expo-router';
 import { showDialog } from '@/shared/components/ui/AppDialog';
@@ -8,7 +9,7 @@ import { connection, normalizeBase, fetchModels, providerAvailable, testConnecti
 import { explain } from './sandbox';
 
 type Session = ReturnType<typeof useAiSession>;
-type Palette = { ink: string; secondary: string; accent: string; group: { backgroundColor: string; borderRadius: number } };
+type Palette = { page: string; ink: string; secondary: string; accent: string; group: { backgroundColor: string; borderRadius: number } };
 type Action = 'models' | 'test' | 'save' | 'forget';
 
 export function ApiConfig({ session, c }: { session: Session; c: Palette }) {
@@ -102,7 +103,7 @@ export function ApiConfig({ session, c }: { session: Session; c: Palette }) {
     style: [c.group, { paddingHorizontal: 15, paddingVertical: 12, minHeight: 48, color: c.ink, fontSize: 15 }],
   };
 
-  return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+  return <EdgeScrollView edgeColor={c.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 14, gap: 10 }}>
     <Text style={label}>服务地址</Text>
     <TextInput {...field} accessibilityLabel="服务地址" value={base} placeholder="https://api.example.com/v1"
@@ -146,5 +147,5 @@ export function ApiConfig({ session, c }: { session: Session; c: Palette }) {
         { text: '取消', style: 'cancel' },
         { text: '移除', style: 'destructive', onPress: () => void run('forget') },
       ])}><Text style={{ color: '#dc5353' }}>移除配置</Text></Pressable>}
-  </ScrollView>;
+  </EdgeScrollView>;
 }

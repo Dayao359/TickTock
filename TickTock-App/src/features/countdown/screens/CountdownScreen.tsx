@@ -3,7 +3,8 @@ import { showDialog } from '@/shared/components/ui/AppDialog';
 import { useScrollMemory, useViewState } from '@/shared/lib/workspaceResume';
 import { pageThemes } from '@/shared/components/navigation/pageThemes';
 import { useState, useCallback, useMemo } from 'react';
-import { AppState, View, Text, ScrollView, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import { AppState, View, Text, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { hourglassSections, SectionPager } from '@/shared/components/navigation/SectionPager';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -24,6 +25,7 @@ export default function CountdownScreen() {
   const router = useRouter();
   const { editor, editId, title, date, color } = useLocalSearchParams<CountdownInitial & { editor?: string }>();
   const isDark = useUIStore((s) => s.isDark);
+  const backgroundColor = isDark ? '#111827' : '#F9FAFB';
   const account = useAuthStore((s) => s.user?.email);
   const section = useViewState(s => s.section);
   const { width } = useWindowDimensions();
@@ -80,7 +82,7 @@ export default function CountdownScreen() {
   ]);
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? '#111827' : '#F9FAFB' }}>
+    <View className="flex-1" style={{ backgroundColor }}>
       <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 6, marginBottom: 4, padding: 3, borderRadius: 18, backgroundColor: isDark ? '#1F2937' : '#EDEFF0' }}>
         {hourglassSections.map((value) => <Pressable key={value} accessibilityRole="tab"
           accessibilityState={{ selected: section === value }} onPress={() => useViewState.setState({ section: value })}
@@ -92,12 +94,12 @@ export default function CountdownScreen() {
         <View style={{ width }} accessibilityElementsHidden={section !== '打卡'}
           importantForAccessibility={section === '打卡' ? 'auto' : 'no-hide-descendants'}
           pointerEvents={section === '打卡' ? 'auto' : 'none'}>
-          <HabitCards key={account} creating={creating} closeCreate={() => setCreating(undefined)} />
+          <HabitCards key={account} edgeColor={backgroundColor} creating={creating} closeCreate={() => setCreating(undefined)} />
         </View>
         <View style={{ width }} accessibilityElementsHidden={section !== '倒计时'}
           importantForAccessibility={section === '倒计时' ? 'auto' : 'no-hide-descendants'}
           pointerEvents={section === '倒计时' ? 'auto' : 'none'}>
-          <ScrollView {...memory}
+          <EdgeScrollView edgeColor={backgroundColor} {...memory} showsVerticalScrollIndicator={false}
             className="flex-1"
             contentContainerStyle={{ paddingBottom: 106 }}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -122,7 +124,7 @@ export default function CountdownScreen() {
                 ))}
               </View>
             )}
-          </ScrollView>
+          </EdgeScrollView>
         </View>
       </SectionPager>
       <TimerAddButton id={section === '打卡' ? habitBoundary('new') : countdownCreateBoundary}

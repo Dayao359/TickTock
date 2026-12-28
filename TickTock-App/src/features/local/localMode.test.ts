@@ -369,7 +369,7 @@ describe('local workday schedules', () => {
     expect(await upload()).toBe(0);
   });
 });
-describe('completion-based local schedules', () => {
+describe('local repeat completion and undo', () => {
   const completedAt = '2026-02-13T16:05:00.000Z'; // Feb 14 in Shanghai
   const create = async (extra = {}) => {
     await localRequest(profile.id, 'POST', '/tasks', {
@@ -381,6 +381,115 @@ describe('completion-based local schedules', () => {
     localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: true, completedAt: instant });
   const undo = (id: string) => localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: false, completedAt: null });
   const childOf = async (id: string) => (await tasks()).find(r => r.value?.sourceId === id)!;
+  const completeWithReceipt = async (id: string) => {
+    const { data } = await check(id);
+    const child = await childOf(id);
+    const receipt = { id: child.id, createdAt: child.value?.createdAt };
+    expect(child.value).toMatchObject({ repeatPristine: true, createdAt: expect.any(String) });
+    expect(data).toMatchObject({ repeatCreated: receipt });
+    return receipt;
+  };
+  const cancel = (id: string, controls: object) =>
+    localRequest(profile.id, 'PUT', '/tasks/' + id, { completed: false, ...controls });
+
+  test.each(['DAILY', 'WEEKLY', 'COMPLETION'])('%s reports only a newly created occurrence and undoes it once', async repeat => {
+    const id = await create({ repeat });
+    const undoRepeat = await completeWithReceipt(id);
+    expect((await check(id)).data).not.toHaveProperty('repeatCreated');
+    expect((await cancel(id, { undoRepeat })).data).toMatchObject({ completed: false, repeatUndo: 'removed' });
+    const rows = await tasks();
+    expect(rows.find(r => r.id === undoRepeat.id)?.value).toBeNull();
+    const parent = rows.find(r => r.id === id)?.value;
+    expect(parent).not.toHaveProperty('repeatCreated');
+    expect(parent).not.toHaveProperty('undoRepeat');
+    expect((await cancel(id, { undoRepeat })).data).toMatchObject({ repeatUndo: 'preserved' });
+  });
+
+  test.each(['MONTHLY', 'COMPLETION'])('%s manual uncheck keeps the occurrence through a later completion', async repeat => {
+    const id = await create({ repeat });
+    const undoRepeat = await completeWithReceipt(id);
+    const original = await childOf(id);
+    expect((await cancel(id, { keepNextOccurrence: true })).data).toMatchObject({ repeatUndo: 'preserved' });
+    expect(await childOf(id)).toEqual(original);
+    expect((await tasks()).find(r => r.id === id)?.value).not.toHaveProperty('keepNextOccurrence');
+    expect((await check(id)).data).not.toHaveProperty('repeatCreated');
+    expect((await cancel(id, { undoRepeat })).data).toMatchObject({ repeatUndo: 'preserved' });
+    expect((await childOf(id)).id).toBe(undoRepeat.id);
+  });
+
+  test('legacy uncheck still keeps fixed schedules', async () => {
+    const id = await create({ repeat: 'YEARLY' });
+    const receipt = await completeWithReceipt(id);
+    expect((await undo(id)).data).not.toHaveProperty('repeatUndo');
+    expect((await childOf(id)).id).toBe(receipt.id);
+  });
+
+  test('a stale receipt cannot remove a recreated occurrence with the same ID in the same clock tick', async () => {
+    jest.useFakeTimers({ now: new Date(completedAt) });
+    try {
+      const id = await create();
+      const first = await completeWithReceipt(id);
+      await cancel(id, { undoRepeat: first });
+      const second = await completeWithReceipt(id);
+      expect(second.id).toBe(first.id);
+      expect(second.createdAt).not.toBe(first.createdAt);
+      expect((await cancel(id, { undoRepeat: first })).data).toMatchObject({ repeatUndo: 'preserved' });
+      expect((await childOf(id)).value?.createdAt).toBe(second.createdAt);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each(['id', 'createdAt', 'missing', 'malformed', 'keep'])('an invalid or overridden %s receipt never falls back to legacy removal', async reason => {
+    const id = await create();
+    const receipt = await completeWithReceipt(id);
+    const undoRepeat = reason === 'id' ? { ...receipt, id: randomUUID() }
+      : reason === 'createdAt' ? { ...receipt, createdAt: '2000-01-01T00:00:00.000Z' }
+      : reason === 'missing' ? { id: receipt.id } : reason === 'malformed' ? null : receipt;
+    const controls = { undoRepeat, ...(reason === 'keep' && { keepNextOccurrence: true }) };
+    expect((await cancel(id, controls)).data).toMatchObject({ repeatUndo: 'preserved' });
+    expect((await childOf(id)).id).toBe(receipt.id);
+  });
+
+  test.each(['edited', 'finished', 'deleted', 'focused', 'timer', 'descendant', 'sibling'])(
+    'an explicit undo preserves a fixed occurrence with a change or dependency (%s)', async action => {
+      const id = await create({ repeat: 'DAILY' });
+      const undoRepeat = await completeWithReceipt(id);
+      const path = '/tasks/' + undoRepeat.id;
+      if (action === 'edited') {
+        await localRequest(profile.id, 'PUT', path, { title: '改名' });
+        await localRequest(profile.id, 'PUT', path, { repeatPristine: true });
+        expect((await childOf(id)).value?.repeatPristine).toBe(false);
+      }
+      if (action === 'finished') await check(undoRepeat.id);
+      if (action === 'deleted') await localRequest(profile.id, 'PUT', path, { deleted: true });
+      if (action === 'focused') await localRequest(profile.id, 'POST', '/focus-sessions', {
+        taskId: undoRepeat.id, duration: 30, startedAt: completedAt, completed: true,
+      });
+      if (action === 'timer') await changeTimer(profile.id, 'start', 30, undoRepeat.id);
+      if (action === 'descendant' || action === 'sibling') {
+        const extra = await create({ sourceId: action === 'descendant' ? undoRepeat.id : id, repeatPristine: true });
+        expect((await tasks()).find(r => r.id === extra)?.value?.repeatPristine).toBe(false);
+      }
+      const before = (await tasks()).filter(r => r.id !== id);
+      expect((await cancel(id, { undoRepeat })).data).toMatchObject({ repeatUndo: 'preserved' });
+      expect((await tasks()).filter(r => r.id !== id)).toEqual(before);
+    },
+  );
+
+  test('a failed occurrence removal rolls back the parent uncheck', async () => {
+    const id = await create({ repeat: 'WEEKLY' });
+    const undoRepeat = await completeWithReceipt(id);
+    const before = await tasks();
+    sqlite.exec(`CREATE TEMP TRIGGER reject_removal BEFORE UPDATE ON record
+      WHEN NEW.kind = 'tasks' AND NEW.value IS NULL BEGIN SELECT RAISE(ABORT, 'reject removal'); END`);
+    try {
+      await expect(cancel(id, { undoRepeat })).rejects.toThrow('reject removal');
+      expect(await tasks()).toEqual(before);
+    } finally {
+      sqlite.exec('DROP TRIGGER reject_removal');
+    }
+  });
 
   test('an early, offline completion uses the tap in the schedule zone, not the due date or the sync day', async () => {
     const groupId = randomUUID();

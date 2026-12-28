@@ -8,6 +8,7 @@ import { useTranslation } from '@/shared/i18n';
 import { getTodayStr } from '@/shared/lib/taskUtils';
 import type { Task } from '@/shared/types';
 import { useUIStore } from '@/state/ui/useUIStore';
+import { workspaceGeneration } from '@/features/local/context';
 import { agendaOrder, pendingCount, type AgendaKey } from '../taskViews';
 import { CompletionSlot } from './AgendaCompletion';
 
@@ -35,9 +36,14 @@ const headings = {
   overdue: { label: '逾期', light: '#C6424A', dark: '#FF929D' },
   today: { label: '今天', light: '#2765DB', dark: '#8FB6FF' },
   future: { label: '未来', light: '#57698F', dark: '#AFBFE2' },
+  done: { label: '今日完成', light: '#128365', dark: '#62D7B0' },
+  todo: { label: '未完成', light: '#2765DB', dark: '#8FB6FF' },
+  finished: { label: '已完成', light: '#128365', dark: '#62D7B0' },
 };
 
-function AgendaIcon({ section, color }: { section: AgendaKey; color: string }) {
+type SectionKey = keyof typeof headings;
+
+function AgendaIcon({ section, color }: { section: SectionKey; color: string }) {
   return (
     <View style={[styles.icon, { backgroundColor: `${color}1A` }]}>
       <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={color}
@@ -57,23 +63,60 @@ function AgendaIcon({ section, color }: { section: AgendaKey; color: string }) {
             <Path d="M8 2v4 M16 2v4 M3 10h18 M8 14h.01 M12 14h.01 M16 14h.01 M8 18h.01 M12 18h.01 M16 18h.01" />
           </>
         )}
+        {section === 'todo' && <Path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />}
+        {(section === 'done' || section === 'finished') && (
+          <>
+            <Circle cx={12} cy={12} r={10} />
+            <Path d="m7.5 12 3 3 6.5-6.5" />
+          </>
+        )}
       </Svg>
     </View>
   );
 }
 
-function AgendaSection({ section, rows, searching, reveal, children }: {
-  section: AgendaKey; rows: Task[]; searching: boolean; reveal: boolean; children: ReactNode;
-}) {
+type SelectionProps = {
+  selected?: ReadonlySet<string>;
+  onSelectGroup?: (rows: Task[]) => void;
+};
+type SectionProps = SelectionProps & {
+  section: SectionKey; rows: Task[]; searching?: boolean; reveal?: boolean;
+  children: ReactNode; memoryKey?: string;
+};
+
+// Group headers may disappear while searching or navigating into another list.
+// Keep only the user's explicit choices for the current workspace session.
+const folds = new Map<string, boolean>();
+let generation = workspaceGeneration;
+export function AgendaSection(props: SectionProps) {
+  if (!props.rows.length) return null;
+  const key = (props.memoryKey ?? 'agenda') + ':' + props.section;
+  return <SectionContent {...props} key={workspaceGeneration + key + !!props.searching} memoryKey={key} />;
+}
+
+function SectionContent({ section, rows, searching, reveal, children, memoryKey, selected, onSelectGroup }: SectionProps & { memoryKey: string }) {
   const tr = useTranslation();
-  const count = pendingCount(rows);
-  const removingHeader = !count && (searching || section !== 'today');
+  const pending = section === 'overdue' || section === 'today' || section === 'future';
+  const count = pending ? pendingCount(rows) : rows.length;
+  const selectable = selected && pending ? rows.filter(task => !task.completed) : rows;
+  const picked = selected ? selectable.filter(row => selected.has(row.id)).length : 0;
+  const selectionLabel = picked === count ? tr('取消全选') : tr('全选');
   const dark = useUIStore(s => s.isDark);
   const heading = headings[section];
   const tone = dark ? heading.dark : heading.light;
   const secondary = dark ? '#B1C0D1' : '#5D6B80';
   const reduced = useReducedMotion();
-  const [open, setOpen] = useState(searching || section !== 'future' || reveal);
+  const [open, setOpen] = useState(() => {
+    if (generation !== workspaceGeneration) {
+      generation = workspaceGeneration;
+      folds.clear();
+    }
+    return !!searching || !!reveal || (folds.get(memoryKey) ?? (section === 'overdue' || section === 'today' || section === 'todo'));
+  });
+  const changeOpen = (next: boolean) => {
+    if (!searching) folds.set(memoryKey, next);
+    setOpen(next);
+  };
   const [measured, setMeasured] = useState(false);
   const expanded = open || reveal;
   const progress = useSharedValue(open ? 1 : 0);
@@ -112,19 +155,27 @@ function AgendaSection({ section, rows, searching, reveal, children }: {
   }));
   return (
     <View>
-      <CompletionSlot leaving={removingHeader}>
-        <Pressable accessibilityRole={count ? 'button' : 'header'}
-          accessibilityLabel={count ? `${tr(heading.label)} ${count}` : tr('今天没有待办任务')}
-          accessibilityState={count ? { expanded } : undefined}
-          disabled={!count} onPress={() => setOpen(value => !value)}
+      <CompletionSlot leaving={!count}>
+        <View style={styles.headerRow}>
+        <Pressable accessibilityRole="button"
+          accessibilityLabel={`${tr(heading.label)} ${count}`}
+          accessibilityState={{ expanded }}
+          disabled={!count} onPress={() => changeOpen(!open)}
           style={styles.heading} android_ripple={{ color: `${tone}12` }}>
           <AgendaIcon section={section} color={tone} />
           <Text style={[styles.title, { color: dark ? '#EEF3FC' : '#1D283A' }]}>{tr(heading.label)}</Text>
-          <Text style={[styles.number, { color: secondary }]}>{count}</Text>
+          <Text style={[styles.number, { color: secondary }]}>{picked ? `${picked} / ${count}` : count}</Text>
           <Animated.View style={[styles.arrow, chevron]}>
             {count > 0 && <Ionicons name="chevron-down" color={secondary} size={16} />}
           </Animated.View>
         </Pressable>
+        {selected && onSelectGroup && count > 0 && (
+          <Pressable accessibilityRole="button" accessibilityLabel={selectionLabel + ' ' + tr(heading.label)}
+            style={styles.all} onPress={() => { changeOpen(true); onSelectGroup(selectable); }}>
+            <Text style={{ color: dark ? '#8FB6FF' : '#2765DB', fontSize: 13 }}>{selectionLabel}</Text>
+          </Pressable>
+        )}
+        </View>
       </CompletionSlot>
       <Animated.View collapsable={false} pointerEvents={expanded ? 'auto' : 'none'}
         importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
@@ -141,7 +192,7 @@ function AgendaSection({ section, rows, searching, reveal, children }: {
   );
 }
 
-export default function TodayAgenda({ sections, searching, revealId, onRevealed, scroll, renderTask, release }: {
+export default function TodayAgenda({ sections, searching, revealId, onRevealed, scroll, renderTask, release, selected, onSelectGroup }: SelectionProps & {
   sections: Record<AgendaKey, Task[]>; searching: boolean; revealId?: string; onRevealed: () => void;
   scroll: React.RefObject<ScrollView | null>; renderTask: (task: Task) => ReactNode;
   release: (id: string) => void;
@@ -160,12 +211,13 @@ export default function TodayAgenda({ sections, searching, revealId, onRevealed,
     <View ref={root} collapsable={false} style={{ paddingHorizontal: 16 }}>
       {agendaOrder.map(section => {
         const rows = sections[section];
-        if (!rows.length && (searching || section !== 'today')) return null;
+        if (!rows.length) return null;
         return (
-          <AgendaSection key={section + searching} section={section} rows={rows} searching={searching}
+          <AgendaSection key={section} section={section} rows={rows} searching={searching}
+            selected={selected} onSelectGroup={onSelectGroup}
             reveal={!!revealId && rows.some(row => row.id === revealId)}>
             {rows.map(task => (
-              <CompletionSlot key={task.id} id={task.id} leaving={task.completed} release={release}>
+              <CompletionSlot key={task.id} id={task.id} leaving={section !== 'done' && task.completed} release={release}>
                 {task.id === revealId ? (
                   <View ref={target} onLayout={revealRow} collapsable={false}>{renderTask(task)}</View>
                 ) : renderTask(task)}
@@ -179,9 +231,11 @@ export default function TodayAgenda({ sections, searching, revealId, onRevealed,
 }
 
 const styles = StyleSheet.create({
-  heading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 3, borderRadius: 11, overflow: 'hidden' },
+  headerRow: { flexDirection: 'row', alignItems: 'center' },
+  heading: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 3, borderRadius: 11, overflow: 'hidden' },
+  all: { minHeight: 44, minWidth: 52, paddingHorizontal: 4, justifyContent: 'center', alignItems: 'flex-end' },
   icon: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontSize: 15, fontWeight: '600' },
+  title: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
   number: { fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] },
   arrow: { width: 16, alignItems: 'center' },
   clip: { overflow: 'hidden', marginHorizontal: -12 },

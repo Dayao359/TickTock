@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { explain } from './sandbox';
 import { showToast } from '@/shared/components/ui/Toast';
 import { ApiConfig } from './ApiConfig';
@@ -16,6 +17,7 @@ const BoundaryRow = Transition.createBoundaryComponent(Pressable);
 function usePalette() {
   const dark = useUIStore(s => s.isDark);
   return {
+    page: dark ? '#111827' : '#FFFFFF',
     ink: dark ? '#F3F4F6' : '#1F2937', secondary: dark ? '#ACB6C6' : '#64748B',
     group: { backgroundColor: dark ? '#1F2937' : '#F3F5F8', borderRadius: 18 },
     line: dark ? '#374151' : '#DFE4EA',
@@ -48,7 +50,7 @@ export function AiSettings() {
   }
   const heading = { color: c.secondary, marginHorizontal: 6, marginTop: 16, marginBottom: 7, fontWeight: '600' as const };
   return <SettingsPage title="AI 设置">
-    <ScrollView contentContainerStyle={{ padding: 16 }}>
+    <EdgeScrollView edgeColor={c.page} contentContainerStyle={{ padding: 16 }}>
       <Text accessibilityRole="header" style={heading}>模型服务</Text>
       <View style={c.group}>
         <AiSettingsRow api status={endpoint ? '已配置' : ready ? '未配置' : ''} />
@@ -69,7 +71,7 @@ export function AiSettings() {
             <Switch accessibilityLabel={operations[k]} disabled={!ready || busy} value={ready && !disabled[k]} onValueChange={() => toggle(k)} />
           </View>)}
       </View>
-    </ScrollView>
+    </EdgeScrollView>
   </SettingsPage>;
 }
 

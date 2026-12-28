@@ -1,6 +1,7 @@
 import { t as tr } from '@/shared/i18n';
 import { create } from 'zustand';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import EdgeScrollView from './EdgeScrollView';
 import { ActionButton, ActionRow } from './ActionRow';
 import { MotionModal as Modal } from './MotionWindow';
 import { useUIStore } from '@/state/ui/useUIStore';
@@ -35,7 +36,8 @@ export function AppDialog() {
       <View style={styles.overlay} accessibilityViewIsModal>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={cancel} />
         <View style={[styles.panel, { backgroundColor: dark ? '#1F2937' : '#FFF' }]}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          <EdgeScrollView edgeColor={dark ? '#1F2937' : '#FFF'} edgeRadius={styles.panel.borderRadius}
+            keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <View>
               <Text accessibilityRole="header" style={[styles.title, { color: dark ? '#F3F4F6' : '#1F2937' }]}>{dialog.title}</Text>
               {!!dialog.message && <Text style={[styles.message, { color: muted }]}>{dialog.message}</Text>}
@@ -47,7 +49,7 @@ export function AppDialog() {
               <ActionButton key={index} action={action(button)} dark={dark}
                 neutral={button.style === 'cancel'} danger={button.style === 'destructive'} />
             ))}
-          </ScrollView>
+          </EdgeScrollView>
         </View>
       </View>
     </Modal>

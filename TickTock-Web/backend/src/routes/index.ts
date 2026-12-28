@@ -31,7 +31,9 @@ router.use((req, res, next) => {
 });
 router.use('/mobile-updates', mobileUpdates);
 router.get('/work-calendar', (_req, res) => {
-  res.set('Cache-Control', 'public, max-age=3600').json({ calendars: WORK_CALENDARS, completionRepeat: true });
+  res.set('Cache-Control', 'public, max-age=3600').json({
+    calendars: WORK_CALENDARS, completionRepeat: true, repeatUndoPolicy: true,
+  });
 });
 
 // 管理后台认证路由（公开）

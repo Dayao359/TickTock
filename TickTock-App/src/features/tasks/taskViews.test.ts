@@ -1,8 +1,29 @@
 import { normalizeTask } from '@/shared/lib/taskUtils';
-import { defaultListId, groupAgenda, groupIdFor, listIdFor, pendingCount, taskLists } from './taskViews';
+import { defaultListId, groupAgenda, groupIdFor, listIdFor, pendingCount, searchAllLists, taskLists } from './taskViews';
 
 const day = '2026-12-21';
 const task = (id: string, date: string, extra: object = {}) => normalizeTask({ id, date, ...extra });
+
+describe('List directory search', () => {
+  const undated = task('inbox', '', { title: 'Plan for April' });
+  const previous = task('old', '2026-12-10', {
+    groupId: 'work', title: '归档评审记录', tags: ['Planning'], completed: true,
+    completedAt: '2026-12-10T01:00:00Z',
+  });
+  const rows = [undated, previous, task('trash', day, { title: 'Plan', deleted: true }),
+    task('other', day, { title: '整理文件', groupId: 'work' })];
+
+  it('matches names and tags across lists, including undated and historical tasks but never trash', () => {
+    expect(searchAllLists(rows, '  PLAN ')).toEqual([undated, previous]);
+    expect(searchAllLists(rows, '评审')).toEqual([previous]);
+    expect(searchAllLists(rows, 'work')).toEqual([]);
+  });
+
+  it('never fills a blank search with the full task history', () => {
+    expect(searchAllLists(rows, '')).toEqual([]);
+    expect(searchAllLists(rows, '  ')).toEqual([]);
+  });
+});
 
 describe('Today agenda', () => {
   it('groups pending tasks across lists, excluding completed, trashed and undated items', () => {
@@ -12,14 +33,40 @@ describe('Today agenda', () => {
     expect(groupAgenda([
       due, tomorrow, yesterday, task('done', day, { completed: true }),
       task('deleted', day, { deleted: true }), task('none', ''),
-    ], day)).toEqual({ overdue: [yesterday], today: [due], future: [tomorrow] });
+    ], day)).toEqual({ overdue: [yesterday], today: [due], future: [tomorrow], done: [] });
   });
 
   it('moves pending cards at the local date boundary without editing dates', () => {
     const tasks = [task('a', day), task('b', '2026-12-22')];
     expect(groupAgenda(tasks, '2026-12-22')).toEqual({
-      overdue: [tasks[0]], today: [tasks[1]], future: [],
+      overdue: [tasks[0]], today: [tasks[1]], future: [], done: [],
     });
+  });
+
+  it('sorts reminders by instant and puts unscheduled tasks last within the day', () => {
+    const rows = [
+      task('untimed', day),
+      task('pm', day, { reminder: '2026-12-21T14:00:00+08:00' }),
+      task('am', day, { reminder: '2026-12-21T01:00:00Z' }),
+      task('bad', day, { reminder: 'invalid' }),
+    ];
+    expect(groupAgenda(rows, day).today.map(t => t.id)).toEqual(['am', 'pm', 'untimed', 'bad']);
+  });
+
+  it('uses local completion day, including overdue, early and undated completions only once', () => {
+    const completed = (date: number, hour = 0) => ({
+      completed: true, completedAt: new Date(2026, 11, date, hour).toISOString(),
+    });
+    const late = task('late', '2026-12-20', completed(21, 23));
+    const early = task('early', '2026-12-24', completed(21));
+    const other = task('undated', '', completed(21, 12));
+    const rows = [early, other, late, task('previous', day, completed(20, 23)),
+      task('deleted', day, { ...completed(21), deleted: true })];
+    const leaving = groupAgenda(rows, day, new Set(['late']));
+    expect(leaving.done).toEqual([other, early]);
+    expect(leaving.overdue).toEqual([late]);
+    expect(groupAgenda(rows, day).done).toEqual([late, other, early]);
+    expect(groupAgenda(rows, '2026-12-22').done).toEqual([]);
   });
 
   it('holds checked rows in place without including them in pending counts', () => {

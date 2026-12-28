@@ -1,30 +1,32 @@
 import { useTranslation } from '@/shared/i18n';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { TaskGroup } from '@/shared/types';
+import type { Task, TaskGroup } from '@/shared/types';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { useScrollMemory } from '@/shared/lib/workspaceResume';
 import Transition from 'react-native-screen-transitions';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { taskBoundary } from '../listMotion';
-import { listIdFor } from '../taskViews';
-import { taskAddButtonPosition } from '../taskLayout';
+import { filterTaskBoundary, taskBoundary } from '../listMotion';
+import { byCompletionTime, byDueTime, listIdFor, matchesTask } from '../taskViews';
+import { taskAddButtonPosition, taskMetadataHeight } from '../taskLayout';
 import TaskCard from './TaskCard';
-import TaskInputDialog, { type TaskInput } from './TaskInputDialog';
+import { useOpenTaskInput } from './TaskInputDialog';
+import { useTaskControls } from './TaskControls';
+import TaskSearch from './TaskSearch';
+import { AgendaSection, useLocalDay } from './TodayAgenda';
 
 interface Props {
   group: TaskGroup;
   active: boolean;
   onBack: () => void;
-  onBlockChange: (blocked: boolean) => void;
+  onBlockChange: (blocked: boolean, swipeBack?: () => void) => void;
 }
 
 export default function TaskListDetail({ group, active, onBack, onBlockChange }: Props) {
   const tr = useTranslation();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const fabPosition = taskAddButtonPosition(insets.bottom);
   const isDark = useUIStore((s) => s.isDark);
@@ -35,208 +37,123 @@ export default function TaskListDetail({ group, active, onBack, onBlockChange }:
   );
   const completedCount = tasks.filter(task => task.completed).length;
   const percent = tasks.length ? 100 * completedCount / tasks.length : 0;
-  const { toggleComplete, setTasksTrashed } = useWorkspaceStore.getState();
-  const [taskInput, setTaskInput] = useState<TaskInput | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [selection, setSelection] = useState<string[]>([]);
-  const [undoIds, setUndoIds] = useState<string[]>([]);
-  const [notice, setNotice] = useState('');
-  const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const today = useLocalDay();
+  const openInput = useOpenTaskInput();
+  const addButton = useRef<View>(null);
   const scroll = useScrollMemory('list-' + group.id);
-  const blocked = busy || choosing || !!taskInput;
+  const shown = query ? tasks.filter(task => matchesTask(task, query)) : tasks;
+  const controls = useTaskControls({ active, rows: shown });
+  const { selected, blocked, swipeBack } = controls;
   useLayoutEffect(() => {
-    onBlockChange(blocked);
+    onBlockChange(blocked, swipeBack);
     return () => onBlockChange(false);
-  }, [blocked, onBlockChange]);
-  const validSelected = tasks.filter((t) => selection.includes(t.id)).map((t) => t.id);
-  const dismissControls = useCallback(() => {
-    if (busyRef.current) return true;
-    if (choosing) {
-      setChoosing(false);
-      setSelection([]);
-    } else return false;
-    return true;
-  }, [choosing]);
+  }, [blocked, swipeBack, onBlockChange]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!active || !blocked) return;
-      const subscription = BackHandler.addEventListener('hardwareBackPress', dismissControls);
-      return () => subscription.remove();
-    }, [active, blocked, dismissControls]),
-  );
-
-  function back() {
-    if (!dismissControls()) onBack();
-  }
-
-  function openEditor(id: string) {
-    Keyboard.dismiss();
-    router.push({
-      pathname: '/list/[listId]/task/[taskId]',
-      params: { listId: group.id, taskId: id },
-    });
-  }
-
-  function choose(id: string) {
-    if (!busyRef.current)
-      setSelection((prev) =>
-        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-      );
-  }
-  function lock(value: boolean) {
-    busyRef.current = value;
-    setBusy(value);
-  }
-  function startAdding() {
-    setNotice('');
-    setTaskInput({ kind: 'createTask', groupId: group.id });
-  }
-  async function trash(restore: boolean, ids = restore ? undoIds : validSelected) {
-    if (!ids.length || busyRef.current) return;
-    lock(true);
-    try {
-      const changed = await setTasksTrashed(ids, !restore);
-      const failed = ids.filter((id) => !changed.includes(id));
-      setUndoIds(restore ? failed : changed);
-      setSelection(restore ? [] : failed);
-      setChoosing(!restore && failed.length > 0);
-      const action = restore ? tr("恢复") : tr("移入回收站");
-      setNotice(
-        failed.length
-          ? tr("已{0} {1} 项，{2} 项失败，可重试", action, changed.length, failed.length)
-          : tr("已{0} {1} 项", action, changed.length),
-      );
-    } finally {
-      lock(false);
-    }
+  function startAdding(source: Pick<View, 'measureInWindow'> | null) {
+    setSearch('');
+    openInput({ kind: 'createTask', groupId: group.id }, source);
   }
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
-      <ScrollView
-        {...scroll}
-        nestedScrollEnabled
-        className="flex-1 px-4"
-        contentContainerStyle={{ paddingTop: 4, paddingBottom: fabPosition.bottom + 64 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.heading}>
-          <Pressable accessibilityRole="button" style={styles.icon} onPress={back} disabled={busy}
-            accessibilityLabel={choosing ? tr("取消多选") : tr("返回清单首页")}>
-            <Ionicons name={choosing ? 'close' : 'chevron-back'} size={22} color={isDark ? '#A5BDE3' : '#50698E'} />
-          </Pressable>
-          <Text accessibilityRole="header" style={[styles.title, { color: isDark ? '#DCE9FF' : '#233E69' }]}>
-            {group.label}
-          </Text>
-          <View accessible accessibilityRole="progressbar"
-            accessibilityLabel={tr("{0}，共 {1} 个任务，已完成 {2} 个", group.label, tasks.length, completedCount)}
-            accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}
-            style={[styles.track, { backgroundColor: isDark ? '#364763' : '#D8E3F4' }]}>
-            <View style={[styles.fill, { width: `${percent}%`, backgroundColor: isDark ? '#74A4FF' : '#286AF8' }]} />
-          </View>
-        </View>
-        {tasks.length === 0 ? (
-          <View className="items-center py-20">
-            <Ionicons name="document-outline" size={48} color="#D1D5DB" />
-            <Text className="text-gray-400 text-sm mt-3">{tr("清单为空")}</Text>
-            <Pressable onPress={startAdding} className="mt-4 bg-blue-500 px-6 py-2.5 rounded-full">
-              <Text className="text-white font-medium text-sm">{tr("创建第一个任务")}</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View className="gap-2">
-            {tasks.map((t) => (
-              <TaskCard
-                key={t.id}
-                task={t}
-                flat
-                boundaryId={choosing ? undefined : taskBoundary(t.id)}
-                selected={choosing ? selection.includes(t.id) : undefined}
-                onToggleComplete={choosing ? choose : toggleComplete}
-                onPress={choosing ? choose : openEditor}
-                allowBatch
-                onAction={(action, task) => {
-                  if (busyRef.current) return;
-                  if (action === 'rename') setTaskInput({ kind: 'renameTask', task });
-                  if (action === 'trash') void trash(false, [task.id]);
-                  if (action === 'batch') {
-                    Keyboard.dismiss();
-                    setSelection([task.id]);
-                    setChoosing(true);
-                    setNotice('');
-                  }
-                }}
-              />
-            ))}
+      <View style={styles.heading}>
+        <Pressable accessibilityRole="button" style={styles.icon} onPress={selected ? swipeBack : onBack}
+          accessibilityLabel={tr(selected ? '退出多选' : '返回清单首页')}>
+          <Ionicons name="chevron-back" size={22} color={isDark ? '#A5BDE3' : '#50698E'} />
+        </Pressable>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: foreground }]}>{group.label}</Text>
+        {!selected && <Pressable accessibilityRole="button" style={styles.action} disabled={!shown.length} onPress={() => controls.start()}>
+          <Text style={{ color: isDark ? '#90B5FF' : '#2765DB', opacity: shown.length ? 1 : 0.5 }}>{tr('多选')}</Text>
+        </Pressable>}
+      </View>
+      <TaskSearch toolbar={controls.toolbar} active={active} accessibilityLabel={tr('搜索当前清单中的任务')}
+        value={search} onChangeText={setSearch} />
+      <EdgeScrollView edgeColor={background} {...scroll} nestedScrollEnabled className="flex-1 px-4"
+        contentContainerStyle={{ paddingBottom: fabPosition.bottom + 64 }} keyboardShouldPersistTaps="handled">
+        {!!tasks.length && !query && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 3, minHeight: 40 }}>
+            <Text style={{ color: foreground, fontSize: 13 }}>{tr('清单进度')}</Text>
+            <View accessible accessibilityRole="progressbar"
+              accessibilityLabel={tr('{0}，共 {1} 个任务，已完成 {2} 个', group.label, tasks.length, completedCount)}
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}
+              style={[styles.track, { backgroundColor: isDark ? '#364763' : '#D8E3F4' }]}>
+              <View style={[styles.fill, { width: `${percent}%`, backgroundColor: isDark ? '#74A4FF' : '#286AF8' }]} />
+            </View>
+            <Text style={{ color: foreground, fontSize: 13 }}>{completedCount} / {tasks.length}</Text>
           </View>
         )}
-      </ScrollView>
-      {!!notice && (
-        <View className="flex-row items-center justify-between px-4 py-2"
-          style={{ marginBottom: choosing ? 0 : fabPosition.bottom + 60 }}>
-          <Text style={{ color: foreground, flex: 1 }} accessibilityLiveRegion="polite">
-            {notice}
-          </Text>
-          {!!undoIds.length && (
-            <Pressable disabled={busy} onPress={() => void trash(true)} style={styles.action}>
-              <Text className="text-base font-medium text-blue-500">{tr("撤销")}</Text>
-            </Pressable>
-          )}
-        </View>
-      )}
-      {choosing ? (
-        <View className="flex-row items-center justify-between px-4" style={{ marginBottom: fabPosition.bottom - 12 }}>
-          <Text className="text-sm text-gray-500">{tr("已选 {0} 项", validSelected.length)}</Text>
-          <Pressable
-            style={styles.action}
-            disabled={busy}
-            onPress={() =>
-              setSelection(validSelected.length === tasks.length ? [] : tasks.map((t) => t.id))
-            }
-          >
-            <Text className="text-base font-medium text-blue-500">
-              {validSelected.length === tasks.length ? tr("取消全选") : tr("全选")}
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.action, { opacity: validSelected.length && !busy ? 1 : 0.45 }]}
-            disabled={!validSelected.length || busy}
-            onPress={() => void trash(false)}
-          >
-            <Text className="text-base font-medium text-red-500">{tr("删除")}</Text>
-          </Pressable>
-        </View>
-      ) : (
+        {!shown.length && (
+          <View className="items-center py-20">
+            <Ionicons name="document-outline" size={48} color="#D1D5DB" />
+            <Text className="text-gray-400 text-sm mt-3">{tr(query ? '没有匹配的任务' : '清单为空')}</Text>
+            {!query && <Pressable onPress={e => startAdding(e.currentTarget)} className="mt-4 bg-blue-500 px-6 py-2.5 rounded-full">
+              <Text className="text-white font-medium text-sm">{tr('创建第一个任务')}</Text>
+            </Pressable>}
+          </View>
+        )}
+        <ListTaskSections rows={shown} today={today} controls={controls} searching={!!query} memoryKey={group.id} />
+      </EdgeScrollView>
+      {controls.overlay}
+      {!selected && (
+        <View ref={addButton} collapsable={false} style={[fabPosition, { position: 'absolute' }]}>
         <Transition.Boundary
           id={taskBoundary('new')}
           accessibilityLabel={tr("添加清单任务")}
-          onPress={startAdding}
-          style={[
-            fabPosition,
-            {
-              position: 'absolute',
+          onPress={() => startAdding(addButton.current)}
+          style={{
               width: 56,
               height: 56,
               backgroundColor: '#3B82F6',
               borderRadius: 28,
               alignItems: 'center',
               justifyContent: 'center',
-            },
-          ]}
+          }}
         >
           <Ionicons name="add" size={28} color="white" />
         </Transition.Boundary>
+        </View>
       )}
-      {taskInput && <TaskInputDialog action={taskInput} onClose={() => setTaskInput(null)} />}
     </View>
   );
 }
+
+export function ListTaskSections({ rows, today, controls, searching, memoryKey, sources }: {
+  rows: Task[];
+  today: string;
+  controls: ReturnType<typeof useTaskControls>;
+  searching: boolean;
+  memoryKey: string;
+  sources?: ReadonlyMap<string, TaskGroup>;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const metadataRowHeight = taskMetadataHeight(fontScale);
+  function section(key: 'todo' | 'finished') {
+    const items = rows.filter(t => t.completed === (key === 'finished'))
+      .sort(key === 'finished' ? byCompletionTime : byDueTime);
+    if (!items.length) return null;
+    return (
+      <AgendaSection section={key} rows={items} searching={searching} memoryKey={memoryKey}
+        selected={controls.selected} onSelectGroup={controls.pick}>
+        <View style={styles.cards}>
+          {items.map(task => <TaskCard key={task.id} task={task} today={today} metadataRowHeight={metadataRowHeight}
+            list={sources?.get(listIdFor(task))}
+            boundaryId={controls.selected ? undefined : sources ? filterTaskBoundary('lists', task.id) : taskBoundary(task.id)}
+            {...controls.card(task)} />)}
+        </View>
+      </AgendaSection>
+    );
+  }
+  return <>{section('todo')}{section('finished')}</>;
+}
+
 const styles = StyleSheet.create({
+  // Preserve the gutter for the shadow inside the animated section's clipping view.
+  cards: { gap: 6, marginHorizontal: -8, paddingHorizontal: 8, paddingTop: 3, paddingBottom: 6 },
   heading: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginBottom: 4, paddingRight: 6 },
   title: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 25, fontWeight: '500', letterSpacing: 0.25 },
   icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  track: { width: '28%', maxWidth: 96, height: 5, borderRadius: 3, marginLeft: 12, overflow: 'hidden' },
+  track: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },
   action: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' },
 });

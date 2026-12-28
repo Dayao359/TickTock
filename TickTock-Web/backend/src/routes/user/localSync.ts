@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../../prisma';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { AppError } from '../../utils/AppError';
-import { updateTaskSchema } from '../../validators/task';
+import { taskUpdateFields } from '../../validators/task';
 import { createGroupSchema } from '../../validators/group';
 import { createCountdownSchema } from '../../validators/countdown';
 import { importFocusSessionSchema } from '../../validators/focusSession';
@@ -34,7 +34,7 @@ const envelope = z.object({
   ]).optional(),
 });
 type Item = z.infer<typeof envelope>;
-const task = updateTaskSchema.safeExtend({
+const task = taskUpdateFields.safeExtend({
   title: z.string().min(1).max(200),
   repeatPristine: z.boolean().optional(),
   order: z.number().int().nonnegative().optional(),

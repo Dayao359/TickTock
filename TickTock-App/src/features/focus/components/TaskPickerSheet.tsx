@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { defaultListId, listIdFor, taskLists } from '@/features/tasks/taskViews';
 import BottomSheet from '@/shared/components/ui/BottomSheet';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import { useTranslation } from '@/shared/i18n';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { useWorkspaceStore } from '@/state/workspace/useWorkspaceStore';
@@ -40,7 +41,7 @@ function TaskGroups({ selected, select }: Props) {
   );
   return <>
     <Text style={{ fontSize: 18, fontWeight: '600', color, paddingHorizontal: 8, paddingVertical: 8 }}>{tr('选择任务')}</Text>
-    <ScrollView style={{ flexGrow: 0 }}>
+    <EdgeScrollView edgeColor={dark ? '#1F2937' : '#FFFFFF'} showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
       {choice(null, tr('不关联任务'))}
       {lists.map(list => {
         const open = list.id === expanded;
@@ -56,7 +57,7 @@ function TaskGroups({ selected, select }: Props) {
           {open && list.tasks.map(task => choice(task.id, task.title))}
         </View>;
       })}
-    </ScrollView>
+    </EdgeScrollView>
   </>;
 }
 

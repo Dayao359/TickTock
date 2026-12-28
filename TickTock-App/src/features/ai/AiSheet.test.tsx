@@ -1,4 +1,11 @@
 import { act, fireEvent, fireEventAsync, render, screen } from '@testing-library/react-native';
+import { BackHandler, Text } from 'react-native';
+import { useState } from 'react';
+import ListSlide from '../tasks/components/ListSlide';
+import { useTaskControls } from '../tasks/components/TaskControls';
+import { TaskOverlayOpen, useTaskBack } from '../tasks/components/taskBack';
+import { ListBackGesture } from '@/shared/components/ui/ListBackGesture';
+import { normalizeTask } from '@/shared/lib/taskUtils';
 import { showToast } from '@/shared/components/ui/Toast';
 import { confirmFocusPreferences } from '../focus/focusClock';
 import { AiSheet } from './AiSheet';
@@ -7,9 +14,21 @@ import { ensureCurrent, remotePlan, useAiSession } from './permissions';
 import { parsePlan, type PlanItem } from './plan';
 
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router', () => ({ useRouter: () => ({}), useFocusEffect: jest.requireActual('react').useEffect }));
+jest.mock('@/shared/components/ui/ListBackGesture', () => ({ ListBackGesture: jest.fn(() => null) }));
+jest.mock('../tasks/components/TaskActionDialog', () => () => null);
+jest.mock('../focus/taskFocus', () => ({}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+jest.mock('expo-blur', () => ({ BlurTargetView: jest.requireActual('react-native').View, BlurView: () => null }));
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: () => void) => fn() }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('react-native-screen-transitions', () => ({ createBoundaryComponent: (element: unknown) => element }));
-jest.mock('react-native-reanimated', () => ({ __esModule: true, default: jest.requireActual('react-native') }));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true, default: jest.requireActual('react-native'), Easing: { out: jest.fn() },
+  useSharedValue: (value: number) => jest.requireActual('react').useRef({ value }).current,
+  useAnimatedStyle: () => ({}), useDerivedValue: () => ({ value: 0 }), useReducedMotion: () => true,
+  withTiming: (value: number) => value, cancelAnimation: jest.fn(),
+}));
 jest.mock('@/shared/components/navigation/useActionPop', () => ({}));
 jest.mock('@/shared/components/ui/Toast', () => ({ showToast: jest.fn() }));
 jest.mock('@/state/workspace/live', () => ({ refreshScreens: jest.fn() }));
@@ -59,6 +78,58 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useAiSession).mockReturnValue(session);
   jest.mocked(confirmFocusPreferences).mockResolvedValue(true);
+});
+
+it.each(['list', 'search', 'selection'])('Android back closes AI before the underlying %s', layer => {
+  const listeners = new Set<() => boolean | null | undefined>();
+  const subscription = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
+    listeners.add(handler);
+    return { remove: () => listeners.delete(handler) };
+  });
+  const leave = jest.fn();
+  const native = () => jest.mocked(ListBackGesture).mock.calls.at(-1)![0];
+  const task = normalizeTask({ id: 'trip', title: '预订车票' });
+  const visible = layer === 'selection' ? '已选中车票' : layer === 'search' ? '搜索车票' : '旅行清单';
+  function TaskPage() {
+    const [query, setQuery] = useState(layer === 'search' ? '搜索车票' : '');
+    const controls = useTaskControls({ active: true, rows: [task] });
+    useTaskBack(!!query && !controls.blocked, () => setQuery(''));
+    const page = <Text onLongPress={() => controls.start(task)}>
+      {controls.selected?.has(task.id) ? '已选中车票' : query || '旅行清单'}
+    </Text>;
+    return <ListSlide active={layer !== 'search'} enabled={!controls.blocked}
+      onBack={leave} directory={page} detail={page} />;
+  }
+  function Page({ show }: { show: boolean }) {
+    const [closed, setClosed] = useState(false);
+    const open = show && !closed;
+    return <TaskOverlayOpen.Provider value={open}>
+      <TaskPage />
+      <AiSheet open={open} close={() => setClosed(true)} origin={origin} />
+    </TaskOverlayOpen.Provider>;
+  }
+  try {
+    const ui = render(<Page show={false} />);
+    if (layer === 'selection') fireEvent(screen.getByText('旅行清单'), 'longPress');
+    expect(screen.getByText(visible)).toBeTruthy();
+    expect(native().enabled).toBe(layer === 'list');
+    ui.rerender(<Page show />);
+    expect(input()).toBeTruthy();
+    expect(native().enabled).toBe(false);
+    expect(listeners.size).toBe(1);
+    act(() => { native().onCommit(); }); // A stale native callback must not close the list.
+    act(() => { expect([...listeners][0]()).toBe(true); });
+    expect(screen.queryByLabelText('AI 指令')).toBeNull();
+    expect(screen.getByText(visible)).toBeTruthy();
+    expect(leave).not.toHaveBeenCalled();
+    expect(native().enabled).toBe(layer === 'list');
+    expect(listeners.size).toBe(1);
+    act(() => { expect([...listeners][0]()).toBe(true); });
+    expect(leave).toHaveBeenCalledTimes(layer === 'list' ? 1 : 0);
+    expect(screen.getByText('旅行清单')).toBeTruthy();
+  } finally {
+    subscription.mockRestore();
+  }
 });
 
 it('starts empty, splits the sample, and cancels edits without losing the original plan', async () => {

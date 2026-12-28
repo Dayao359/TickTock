@@ -24,14 +24,17 @@ export function useAgendaCompletion() {
       return next;
     });
   }, []);
+  const retain = useCallback((id: string) => {
+    if (!reduced) setLeaving(previous => new Set(previous).add(id));
+  }, [reduced]);
   const complete = useCallback((id: string) => {
     const { tasks, toggleComplete } = useWorkspaceStore.getState();
     const task = tasks.find(item => item.id === id);
     if (!task || task.completed || task.deleted) return;
-    if (!reduced) setLeaving(previous => new Set(previous).add(id));
-    void toggleComplete(id);
-  }, [reduced]);
-  return { leaving, complete, release };
+    retain(id);
+    return toggleComplete(id);
+  }, [retain]);
+  return { leaving, retain, complete, release };
 }
 
 // Keep the child at its measured height while its space closes. This moves the
@@ -112,7 +115,7 @@ export function CompletingTitle({ title, dark }: { title: string; dark: boolean 
 }
 
 const styles = StyleSheet.create({
-  row: { flexShrink: 0, marginHorizontal: -8, paddingHorizontal: 8, paddingTop: 2, paddingBottom: 6 },
+  row: { flexShrink: 0, marginHorizontal: -8, paddingHorizontal: 8, paddingTop: 1, paddingBottom: 5 },
   header: { flexShrink: 0 },
   halo: { ...StyleSheet.absoluteFillObject, borderRadius: 11, backgroundColor: '#22C55E' },
   title: { alignSelf: 'flex-start', maxWidth: '100%' },

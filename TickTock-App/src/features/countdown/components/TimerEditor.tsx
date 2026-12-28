@@ -1,9 +1,10 @@
 import { useTranslation } from '@/shared/i18n';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
+import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from 'react-native';
 import Animated, { cancelAnimation, clamp, Easing, useDerivedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import KeyboardSafeScrollView from '@/shared/components/ui/KeyboardSafeScrollView';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import EditorExpansion from '@/shared/components/ui/EditorExpansion';
 import { MotionModal } from '@/shared/components/ui/MotionWindow';
 import { floatingMotion } from '@/shared/components/ui/floatingMotion';
@@ -110,7 +111,8 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
         style={{ flex: 1, paddingTop: insets.top + 12, paddingBottom: editor ? insets.bottom + 12 : 0,
           marginBottom: editor ? 0 : insets.bottom + 12, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' }}>
         <Animated.View ref={card} collapsable={false} style={[{ width: '100%', maxWidth: 360, maxHeight: '100%', backgroundColor: c.paper, borderRadius: 24, elevation: 12 }, motion]}>
-          {picker ? picker.content : <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: editor ? 16 : 18, gap: editor ? 12 : 0 }}>
+          {picker ? picker.content : <EdgeScrollView edgeColor={c.paper} edgeRadius={24} showsVerticalScrollIndicator={false}
+            bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: editor ? 16 : 18, gap: editor ? 12 : 0 }}>
             {header}
             <View style={[s.sheetHead, !editor && { paddingVertical: 0 }]}>
               {editor ? <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.field, alignItems: 'center', justifyContent: 'center' }}>
@@ -122,7 +124,7 @@ export function QuickTimerDialog({ title, close, editor, children, busy, source,
               </Pressable>}
             </View>
             {children(expand, dismiss)}
-          </ScrollView>}
+          </EdgeScrollView>}
         </Animated.View>
       </KeyboardAvoidingView>
       {editor && origin && <EditorExpansion active={expanded && !saved} onCollapsed={saved ? shrink : undefined}
@@ -167,6 +169,7 @@ export function EditorPage({
         <View style={s.close} />
       </View>
       <KeyboardSafeScrollView
+        edgeColor={c.paper}
         keyboardDismissMode="none"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: inset.bottom + 24 }}

@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Keyboard, Pressable, ScrollView, Switch, Text, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Pressable, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { appLocale, useTranslation } from '@/shared/i18n';
 import { useUIStore } from '@/state/ui/useUIStore';
 import { MotionModal } from '@/shared/components/ui/MotionWindow';
+import EdgeScrollView from '@/shared/components/ui/EdgeScrollView';
 import {
   adjustRestDay,
   completionPreview,
@@ -303,7 +304,10 @@ export default function TaskScheduleDialog({
             onPress={close}
             style={{ position: 'absolute', inset: 0 }}
           />
-          <ScrollView
+          <EdgeScrollView
+            edgeColor={paper}
+            edgeRadius={20}
+            showsVerticalScrollIndicator={false}
             style={{
               width: '100%',
               maxWidth: 390,
@@ -620,7 +624,7 @@ export default function TaskScheduleDialog({
             >
               <Text style={{ color: dark ? '#132538' : '#FFF', fontWeight: '700' }}>{tr('保存时间安排')}</Text>
             </Pressable>
-          </ScrollView>
+          </EdgeScrollView>
           {pickingDay && (
             <CalendarPicker
               visible

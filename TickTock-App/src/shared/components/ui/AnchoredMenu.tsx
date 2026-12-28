@@ -12,7 +12,6 @@ import {
 import {
   BackHandler,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -22,6 +21,7 @@ import { BlurView } from 'expo-blur';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { FullWindowOverlay } from 'react-native-screens';
 import { MotionModal as Modal } from './MotionWindow';
+import EdgeScrollView from './EdgeScrollView';
 import { useUIStore } from '@/state/ui/useUIStore';
 
 const MenuLayer = createContext<Dispatch<SetStateAction<ReactNode>> | null>(null);
@@ -118,12 +118,11 @@ export function AnchoredMenu({
       >
         {glass && <BlurView pointerEvents="none" intensity={85} tint={dark ? 'systemMaterialDark' : 'systemMaterialLight'}
           style={[StyleSheet.absoluteFill, { borderRadius: 18, overflow: 'hidden' }]} />}
-        {scroll ? <ScrollView
+        {scroll ? <EdgeScrollView edgeColor={dark ? '#293445' : '#FFFFFF'} edgeRadius={18}
           contentContainerStyle={{ paddingVertical: 5 }}
-          showsVerticalScrollIndicator={false}
         >
           {children(rowHeight)}
-        </ScrollView> : children(rowHeight)}
+        </EdgeScrollView> : children(rowHeight)}
       </Animated.View>
     </View>
   );
